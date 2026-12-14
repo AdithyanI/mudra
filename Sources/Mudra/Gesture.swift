@@ -1,0 +1,222 @@
+import CoreGraphics
+import Vision
+
+/// The hand shapes Mudra knows. The raw value is the key in the settings file.
+enum Pose: String, CaseIterable, Identifiable {
+    case openPalm, peace, thumbsUp, horns, thumbsDown
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .openPalm: return "Open Palm"
+        case .thumbsUp: return "Thumbs Up"
+        case .peace: return "Peace Sign"
+        case .horns: return "Horns"
+        case .thumbsDown: return "Thumbs Down"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .openPalm: return "✋"
+        case .thumbsUp: return "👍"
+        case .peace: return "✌️"
+        case .horns: return "🤘"
+        case .thumbsDown: return "👎"
+        }
+    }
+
+    var howTo: String {
+        switch self {
+        case .openPalm: return "All five fingers up and spread, palm to the camera"
+        case .thumbsUp: return "A fist with the thumb pointing straight up"
+        case .peace: return "Index and middle finger up in a V, the others folded"
+        case .horns: return "Index and little finger up, the middle two folded"
+        case .thumbsDown: return "A fist with the thumb pointing straight down"
+        }
+    }
+}
+
+/// What one analysed frame says about one hand.
+struct HandReading {
+    let pose: Pose?
+    /// Vision's guess at which hand it is; nil when it cannot tell.
+    let isLeft: Bool?
+    let wrist: CGPoint
+    /// Wrist-to-knuckle length in frame heights: the unit every threshold is in.
+    let palm: CGFloat
+    /// Which way round the knuckles run, seen from the camera: positive when the index knuckle
+    /// is clockwise of the little one about the wrist. It flips when the hand is turned over.
+    let turn: CGFloat
+}
+
+/// Turns Vision's 21 hand points into a pose. Every threshold is in palm lengths.
+enum HandReader {
+    private typealias Joint = VNHumanHandPoseObservation.JointName
+
+    private static let fingers: [(tip: Joint, pip: Joint, mcp: Joint, minLength: CGFloat)] = [
+        (.indexTip, .indexPIP, .indexMCP, 0.55),
+        (.middleTip, .middlePIP, .middleMCP, 0.55),
+        (.ringTip, .ringPIP, .ringMCP, 0.55),
+        (.littleTip, .littlePIP, .littleMCP, 0.42),
+    ]
+
+    /// Smallest hand that counts, as wrist-to-knuckle length over frame height.
+    private static let minPalm: CGFloat = 0.06
+    /// Smallest gap between neighbouring raised fingertips.
+    private static let minSpread: CGFloat = 0.2
+    /// Open palm: smallest thumb-tip distance from the index knuckle.
+    private static let minThumb: CGFloat = 0.45
+    /// A folded finger's tip is nearer its knuckle than this.
+    private static let curledLength: CGFloat = 0.5
+    /// Thumbs up and down: how far the thumb tip must clear the rest of the hand.
+    private static let thumbClearance: CGFloat = 0.25
+    /// Thumbs up and down: shortest thumb from its middle joint to its tip.
+    private static let thumbLength: CGFloat = 0.35
+
+    private enum Finger {
+        case up(CGPoint), curled, unclear
+    }
+
+    static func read(_ hand: VNHumanHandPoseObservation, aspect: CGFloat) -> HandReading? {
+        guard let points = try? hand.recognizedPoints(.all) else { return nil }
+        // Vision gives 0...1 on both axes; scale x so distances are in frame heights.
+        func point(_ joint: Joint) -> CGPoint? {
+            guard let p = points[joint], p.confidence > 0.4 else { return nil }
+            return CGPoint(x: p.location.x * aspect, y: p.location.y)
+        }
+        func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+
+        guard let wrist = point(.wrist), let knuckle = point(.middleMCP) else { return nil }
+        let palm = distance(wrist, knuckle)
+        guard palm >= minPalm else { return nil }
+
+        let states: [Finger] = fingers.map { finger in
+            guard let tip = point(finger.tip), let pip = point(finger.pip), let mcp = point(finger.mcp) else { return .unclear }
+            let straight = distance(wrist, tip) > distance(wrist, pip) * 1.15 && distance(mcp, tip) > palm * finger.minLength
+            if straight { return tip.y > mcp.y ? .up(tip) : .unclear }
+            if distance(mcp, tip) < palm * curledLength || distance(wrist, tip) < distance(wrist, pip) { return .curled }
+            return .unclear
+        }
+        func up(_ index: Int) -> CGPoint? {
+            if case .up(let tip) = states[index] { return tip }
+            return nil
+        }
+        func curled(_ index: Int) -> Bool {
+            if case .curled = states[index] { return true }
+            return false
+        }
+
+        let isLeft: Bool? = hand.chirality == .left ? true : hand.chirality == .right ? false : nil
+        var turn: CGFloat = 0
+        if let index = point(.indexMCP), let little = point(.littleMCP) {
+            turn = (index.x - wrist.x) * (little.y - wrist.y) - (index.y - wrist.y) * (little.x - wrist.x)
+        }
+        // Measured on 2026-12-14 with an open hand shown both ways round: a right hand's palm
+        // gives a positive turn and its back a negative one, a left hand the reverse, and Vision
+        // names the hand correctly either way. When it cannot name the hand, the side is not judged.
+        let palmToCamera = isLeft.map { $0 == (turn < 0) } ?? true
+
+        func classify() -> Pose? {
+            if let index = up(0), let middle = up(1), let ring = up(2), let little = up(3) {
+                let tips = [index, middle, ring, little]
+                for (a, b) in zip(tips, tips.dropFirst()) where distance(a, b) < palm * minSpread { return nil }
+                guard let thumb = point(.thumbTip), let indexKnuckle = point(.indexMCP) else { return nil }
+                // An open palm is the palm: the back of a raised hand is how hands are held in passing.
+                return distance(thumb, indexKnuckle) > palm * minThumb && palmToCamera ? .openPalm : nil
+            }
+            if let index = up(0), let middle = up(1), curled(2), curled(3) {
+                return distance(index, middle) >= palm * minSpread ? .peace : nil
+            }
+            if up(0) != nil, up(3) != nil, curled(1), curled(2) {
+                return .horns
+            }
+            if (0..<4).allSatisfy(curled) {
+                guard let tip = point(.thumbTip), let middleJoint = point(.thumbMP) else { return nil }
+                let dx = tip.x - middleJoint.x, dy = tip.y - middleJoint.y
+                guard hypot(dx, dy) > palm * thumbLength, abs(dy) > abs(dx) else { return nil }
+                // The thumb tip must stand clear of every other finger joint.
+                let heights = fingers.flatMap { [point($0.tip), point($0.pip), point($0.mcp)] }.compactMap { $0?.y }
+                guard let top = heights.max(), let bottom = heights.min() else { return nil }
+                if dy > 0, tip.y > top + palm * thumbClearance { return .thumbsUp }
+                if dy < 0, tip.y < bottom - palm * thumbClearance { return .thumbsDown }
+            }
+            return nil
+        }
+
+        return HandReading(pose: classify(), isLeft: isLeft, wrist: wrist, palm: palm, turn: turn)
+    }
+}
+
+/// Fires once when a pose has been held still, then waits for the hand to drop
+/// before anything can fire again, so lowering a palm through another shape
+/// does not set off a second action.
+struct HoldGesture {
+    var holdTime = 0.5
+    private let releaseTime = 0.6
+    /// With a hand still in view the wait is longer: a raised palm that flickers
+    /// out of recognition for a moment must not fire a second time.
+    private let lingerTime = 1.5
+    /// A missed frame or two does not break a hold.
+    private let gapTolerance = 0.3
+    /// How far the wrist may drift during a hold, in palm lengths.
+    private let maxDrift: CGFloat = 0.6
+    /// How fast the wrist may move, in palm lengths a second. A hand on its way
+    /// somewhere passes through shapes; only a hand at rest is a gesture. This is
+    /// what lets the hold time be short. Per second, so every camera's frame rate gets the same rule.
+    private let maxSpeed: CGFloat = 3.75
+
+    private var held: (pose: Pose, hand: Bool?, since: Double, wrist: CGPoint)?
+    private var lastSeen = -Double.infinity
+    private var lastHand = -Double.infinity
+    private var lastWrist: CGPoint?
+    private var armed = true
+    /// Practice, the first run's "Try it" included: a different sign counts without the hand
+    /// dropping first, since nothing runs there and people go from one sign straight to the next.
+    var rearmOnChange = false
+
+    mutating func reset() {
+        held = nil
+        lastSeen = -.infinity
+        lastHand = -.infinity
+        lastWrist = nil
+        armed = true
+    }
+
+    /// `reading` is a hand showing an enabled pose, if any; `handInView` says whether any hand was seen at all.
+    /// `hand` is set only when left and right mean different things: the hold then has to stay one hand throughout.
+    mutating func update(_ reading: HandReading?, hand: Bool? = nil, handInView: Bool, at time: Double) -> Pose? {
+        if handInView { lastHand = time }
+        guard let reading, let pose = reading.pose else {
+            lastWrist = nil
+            let released = armed
+                ? time - lastSeen > gapTolerance
+                : time - lastHand > releaseTime || time - lastSeen > lingerTime
+            if released {
+                held = nil
+                armed = true
+            }
+            return nil
+        }
+        let lastSeenBefore = lastSeen
+        lastSeen = time
+        let step = lastWrist.map { hypot(reading.wrist.x - $0.x, reading.wrist.y - $0.y) } ?? 0
+        let elapsed = CGFloat(min(0.3, max(1.0 / 60, time - lastSeenBefore)))
+        lastWrist = reading.wrist
+        if !armed, rearmOnChange, let held, held.pose != pose {
+            armed = true
+        }
+        guard armed else { return nil }
+        if let held, held.pose == pose, held.hand == hand, step <= reading.palm * maxSpeed * elapsed,
+           hypot(reading.wrist.x - held.wrist.x, reading.wrist.y - held.wrist.y) <= reading.palm * maxDrift {
+            if time - held.since >= holdTime {
+                armed = false
+                return pose
+            }
+        } else {
+            held = (pose, hand, time, reading.wrist)
+        }
+        return nil
+    }
+}

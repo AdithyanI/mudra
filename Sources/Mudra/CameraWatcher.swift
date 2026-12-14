@@ -1,0 +1,242 @@
+import AVFoundation
+import QuartzCore
+import Vision
+
+/// Watches a camera and calls `onTrigger` when an enabled pose has been held.
+/// All callbacks arrive on the main queue.
+final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    enum State: Equatable {
+        case off, noCamera
+        case watching(camera: String)
+    }
+
+    /// What the last analysed frame showed, for the live line in Settings.
+    struct Sight {
+        let hands: Int
+        let pose: Pose?
+        let isLeft: Bool?
+    }
+
+    /// The pose that was held, and whether Vision took it for a left hand (nil when it could not tell).
+    var onTrigger: ((Pose, Bool?) -> Void)?
+    var onState: ((State) -> Void)?
+    var onSight: ((Sight) -> Void)?
+    /// A hand is in view; said at most every few seconds, for knowing someone is there.
+    var onHand: (() -> Void)?
+
+    private let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "mudra.camera")
+    private let request: VNDetectHumanHandPoseRequest = {
+        let request = VNDetectHumanHandPoseRequest()
+        request.maximumHandCount = 2
+        return request
+    }()
+    private let verbose = UserDefaults.standard.bool(forKey: "verbose")
+
+    // Everything below is touched only on `queue`.
+    private var wanted = false
+    private var cameraID: String?
+    private var poses: [Pose: Hands] = [:]
+    private var reportSight = false
+    private var device: AVCaptureDevice?
+    private var outputAdded = false
+    private var state = State.off
+    private var gesture = HoldGesture()
+    private var lastProcessed: CFTimeInterval = 0
+    private var lastHandSeen: CFTimeInterval = 0
+    private var lastHandTold: CFTimeInterval = 0
+    private var lastFrame: CFTimeInterval = 0
+    private var lastRestart: CFTimeInterval = 0
+    private var watchdog: DispatchSourceTimer?
+
+    /// Seconds between analysed frames: slow while no hand is in view.
+    private let idleInterval = 0.25
+    /// Below the camera's 15 frames a second, so every frame is read while a hand is up.
+    private let activeInterval = 0.05
+
+    override init() {
+        super.init()
+        let center = NotificationCenter.default
+        // A camera unplugged or plugged back in, or a session that fell over.
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                self?.queue.async { self?.reconcile() }
+            }
+        }
+        center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil) { [weak self] note in
+            let reason = (note.userInfo?[AVCaptureSessionErrorKey] as? Error)?.localizedDescription ?? "unknown"
+            Log.write("camera session error: \(reason)")
+            self?.queue.asyncAfter(deadline: .now() + 2) { self?.reconcile() }
+        }
+        // A camera can stay "running" and stop delivering frames, after sleep for one.
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 10, repeating: 10, leeway: .seconds(2))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            // A camera that failed to start, or went away without a word (a closed lid), is looked for again.
+            if self.wanted, !self.session.isRunning || self.device?.isSuspended == true { self.reconcile() }
+            self.restartIfStalled()
+        }
+        timer.resume()
+        watchdog = timer
+    }
+
+    private func restartIfStalled() {
+        let now = CACurrentMediaTime()
+        guard wanted, session.isRunning, now - lastFrame > 10, now - lastRestart > 60 else { return }
+        Log.write("no frames for \(Int(now - lastFrame)) s; restarting the camera")
+        lastRestart = now
+        lastFrame = now
+        session.stopRunning()
+        session.startRunning()
+    }
+
+    /// Automatic means the Mac's own camera when it has a usable one. The system
+    /// default can be a nearby iPhone, and that must not be woken all day.
+    private static func automaticCamera() -> AVCaptureDevice? {
+        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external], mediaType: .video, position: .unspecified)
+            .devices.filter { !$0.isSuspended }
+        return found.first { $0.deviceType == .builtInWideAngleCamera } ?? found.first
+    }
+
+    static func cameras() -> [(id: String, name: String)] {
+        // An iPhone can be chosen by name; Automatic never picks one.
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera], mediaType: .video, position: .unspecified)
+            .devices.map { ($0.uniqueID, $0.localizedName) }
+    }
+
+    /// The one way in: says whether to watch, with which camera, for which poses.
+    func update(wanted: Bool, cameraID: String?, poses: [Pose: Hands], holdTime: Double, reportSight: Bool, tour: Bool = false) {
+        queue.async {
+            self.wanted = wanted
+            self.cameraID = cameraID
+            self.poses = poses
+            self.gesture.holdTime = holdTime
+            self.gesture.rearmOnChange = tour
+            self.reportSight = reportSight
+            self.reconcile()
+        }
+    }
+
+    private func reconcile() {
+        guard wanted else {
+            if session.isRunning { session.stopRunning() }
+            gesture.reset()
+            return report(.off)
+        }
+        // The chosen camera if it is plugged in, otherwise whatever the system prefers.
+        let chosen = cameraID.flatMap { AVCaptureDevice(uniqueID: $0) }
+        guard let target = (chosen?.isConnected == true && chosen?.isSuspended == false ? chosen : nil) ?? Self.automaticCamera() else {
+            if session.isRunning { session.stopRunning() }
+            detach()
+            return report(.noCamera)
+        }
+        if target.uniqueID != device?.uniqueID, !attach(target) {
+            if session.isRunning { session.stopRunning() }
+            return report(.noCamera)
+        }
+        if !session.isRunning {
+            lastFrame = CACurrentMediaTime()
+            session.startRunning()
+        }
+        report(session.isRunning ? .watching(camera: target.localizedName) : .noCamera)
+    }
+
+    private func detach() {
+        session.beginConfiguration()
+        session.inputs.forEach(session.removeInput)
+        session.commitConfiguration()
+        device = nil
+    }
+
+    private func attach(_ target: AVCaptureDevice) -> Bool {
+        detach()
+        guard let input = try? AVCaptureDeviceInput(device: target), session.canAddInput(input) else {
+            Log.write("cannot open \(target.localizedName)")
+            return false
+        }
+        session.beginConfiguration()
+        if session.canSetSessionPreset(.vga640x480) { session.sessionPreset = .vga640x480 }
+        session.addInput(input)
+        if !outputAdded {
+            let output = AVCaptureVideoDataOutput()
+            output.alwaysDiscardsLateVideoFrames = true
+            output.setSampleBufferDelegate(self, queue: queue)
+            guard session.canAddOutput(output) else {
+                session.commitConfiguration()
+                Log.write("cannot read frames from \(target.localizedName)")
+                return false
+            }
+            session.addOutput(output)
+            outputAdded = true
+        }
+        session.commitConfiguration()
+
+        // Ask the camera for a slow frame rate, but not below about 15 a second: a hold is only a few frames long.
+        if let slowest = target.activeFormat.videoSupportedFrameRateRanges.min(by: { $0.minFrameRate < $1.minFrameRate }),
+           (try? target.lockForConfiguration()) != nil {
+            let duration = slowest.minFrameRate >= 12
+                ? slowest.maxFrameDuration
+                : CMTime(value: 1, timescale: CMTimeScale(min(15, slowest.maxFrameRate).rounded()))
+            target.activeVideoMinFrameDuration = duration
+            target.activeVideoMaxFrameDuration = duration
+            target.unlockForConfiguration()
+        }
+        let rate = target.activeVideoMinFrameDuration
+        if verbose, rate.value > 0 { Log.write("camera frames: \(Double(rate.timescale) / Double(rate.value)) a second") }
+        device = target
+        return true
+    }
+
+    private func report(_ new: State) {
+        guard new != state else { return }
+        state = new
+        switch new {
+        case .off: Log.write("stopped watching")
+        case .noCamera: Log.write("no usable camera")
+        case .watching(let camera): Log.write("watching with \(camera)")
+        }
+        DispatchQueue.main.async { self.onState?(new) }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let now = CACurrentMediaTime()
+        lastFrame = now
+        let interval = now - lastHandSeen < 2 ? activeInterval : idleInterval
+        guard now - lastProcessed >= interval,
+              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer)
+        else { return }
+        lastProcessed = now
+
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
+        guard (try? handler.perform([request])) != nil else { return }
+        let hands = request.results ?? []
+        let aspect = CGFloat(CVPixelBufferGetWidth(pixels)) / CGFloat(CVPixelBufferGetHeight(pixels))
+        // The nearest hand is the one at the Mac. Hands much smaller than it belong to someone further back.
+        let all = hands.compactMap { HandReader.read($0, aspect: aspect) }.sorted { $0.palm > $1.palm }
+        let readings = all.filter { $0.palm >= (all.first?.palm ?? 0) * 0.6 }
+        let posed = readings.first { $0.pose != nil }
+        if !hands.isEmpty {
+            lastHandSeen = now
+            if now - lastHandTold > 5 {
+                lastHandTold = now
+                DispatchQueue.main.async { self.onHand?() }
+            }
+            if verbose {
+                let sides = readings.map { "\($0.isLeft == true ? "left" : $0.isLeft == false ? "right" : "?"):\($0.turn > 0 ? "+" : "-")" }.joined(separator: " ")
+                Log.write("hands=\(hands.count) pose=\(posed?.pose?.rawValue ?? "none") turn=\(sides)")
+            }
+        }
+        if reportSight {
+            let sight = Sight(hands: hands.count, pose: posed?.pose, isLeft: (posed ?? readings.first)?.isLeft)
+            DispatchQueue.main.async { self.onSight?(sight) }
+        }
+        // A pose that is switched off, or made with a hand it is not set for, counts as no pose at all.
+        let live = readings.first { reading in reading.pose.flatMap { poses[$0] }?.allows(reading.isLeft) == true }
+        let either = live?.pose.flatMap { poses[$0] } == .either
+        if let pose = gesture.update(live, hand: either ? nil : live?.isLeft, handInView: !hands.isEmpty, at: now) {
+            let isLeft = live?.isLeft
+            DispatchQueue.main.async { self.onTrigger?(pose, isLeft) }
+        }
+    }
+}

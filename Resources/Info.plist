@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>io.adithyan.mudra</string>
+    <key>CFBundleName</key>
+    <string>Mudra</string>
+    <key>CFBundleExecutable</key>
+    <string>Mudra</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.5.17</string>
+    <key>CFBundleVersion</key>
+    <string>24</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Adithyan Ilangovan. MIT licence.</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.4</string>
+    <key>NSCameraReactionEffectGesturesEnabledDefault</key>
+    <false/>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>Mudra watches the camera for the hand gestures you set up and runs their actions. It analyses frames on this Mac and never stores or sends them.</string>
+</dict>
+</plist>

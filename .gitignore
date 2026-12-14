@@ -1,0 +1,8 @@
+.build/
+build/
+tmp/
+.DS_Store
+release.local.env
+# Local agent tooling, recreated per machine.
+.agents/
+.claude/

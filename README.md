@@ -1,0 +1,73 @@
+<p align="center">
+  <img src="Resources/AppIcon-1024.png" width="128" alt="Mudra app icon">
+</p>
+
+# Mudra
+
+A macOS menu bar app that watches your camera for hand gestures and turns each one into an action you choose: open a URL, run a command, or press a key.
+
+It was built for hands-free dictation: raise an open palm to start recording, make a second sign to send, and never touch the keyboard. Each hand can do something different, so the other hand is free for anything else, such as opening a tab or switching between them.
+
+**Download: [mudra.adithyan.io](https://mudra.adithyan.io)** · free, for macOS 14.4 or later
+
+<p align="center">
+  <img src="docs/images/first-run.png" width="400" alt="The first run asks you to try three gestures">
+  <img src="docs/images/settings.png" width="400" alt="Settings: each gesture has a switch and an action for each hand">
+</p>
+
+## Gestures
+
+| Gesture | How |
+|---|---|
+| ✋ Open Palm | All five fingers up and spread, palm to the camera |
+| ✌️ Peace Sign | Index and middle finger up in a V, the others folded |
+| 👍 Thumbs Up | A fist with the thumb pointing straight up |
+| 🤘 Horns | Index and little finger up, the middle two folded |
+| 👎 Thumbs Down | A fist with the thumb pointing straight down |
+
+Hold a gesture still for a moment to set it off (0.2 seconds unless you change it). Nothing else runs until you lower your hand. An open palm counts only with the palm towards the camera, so a hand raised in passing does not set it off. After 30 minutes with no hand in view and no typing or mouse movement, the camera switches off until you touch the Mac again.
+
+Every gesture starts switched off. Each has its own switch and action in Settings, and can do something different for your left and right hand. Practice mode names every gesture it sees, and which hand, without running anything.
+
+## Privacy
+
+Frames are analysed in memory on your Mac with Apple's Vision framework. They are never stored and never sent anywhere. The only connection Mudra makes is a daily fetch of its newest version number from mudra-updates.adithyan.io, so it can offer to update itself; there is a switch for it in Settings. The camera light is on while Mudra watches, and it stops watching when you pause it or the screen is off or locked.
+
+The code is here so that you can check all of that.
+
+## Updates and feedback
+
+Mudra offers a new version when there is one and installs it itself; an update is accepted only if it is signed by the same developer and notarized by Apple. "Send Feedback", in the menu and in Settings, drafts a mail in your own mail app with a few details about your setup that you can read and delete before sending. Bugs and ideas are also welcome as issues here.
+
+## Uninstalling
+
+Quit Mudra and drag it to the Trash. It leaves its settings in `~/Library/Application Support/Mudra` and its log in `~/Library/Logs/Mudra`; delete those two folders. To remove its entries from System Settings, run `tccutil reset Camera io.adithyan.mudra` and `tccutil reset Accessibility io.adithyan.mudra`.
+
+## Requirements
+
+- macOS 14.4 or later, on Apple silicon or Intel
+- Camera access
+- Accessibility access, only if you use the Press Key action
+
+## Building
+
+```bash
+scripts/build-app.sh      # builds build/Mudra.app
+open build/Mudra.app
+```
+
+It needs Xcode's command line tools and nothing else: Apple frameworks only (AVFoundation, Vision, AppKit, SwiftUI, ServiceManagement, CryptoKit, Security), no third-party dependencies.
+
+Without signing set up, the build is ad hoc signed and macOS asks for its permissions again after each build. To sign with your own Developer ID, copy `release.env.example` to `release.local.env` and fill it in. `scripts/release.sh` then builds a notarized DMG. A copy you sign yourself only updates itself from your own releases: change the address in `Sources/Mudra/Updater.swift`, or switch the check off.
+
+## Hacking on it
+
+The app is under three thousand lines of Swift in `Sources/Mudra`. A new gesture is a case in `Pose`, a rule in `HandReader` (both in `Gesture.swift`) and a default in `Settings.swift`.
+
+[AGENTS.md](AGENTS.md) is the map for coding agents, and reads well for people too: which file owns what, how to build and check, how to look at the windows without a screen, and the rules the app keeps (Apple frameworks only, nothing leaves the Mac, every release must stay updatable).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
+
+Made by [Adithyan](https://adithyan.io) in Berlin.
