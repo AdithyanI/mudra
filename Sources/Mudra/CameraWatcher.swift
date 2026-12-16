@@ -47,8 +47,11 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var lastHandTold: CFTimeInterval = 0
     private var lastFrame: CFTimeInterval = 0
     private var lastRestart: CFTimeInterval = 0
-    /// Set when the camera's mode changes, so the size of the frames that then arrive is logged once.
-    private var logFrameSize = false
+    /// The size of the last frame, so that a change is logged. A camera's mode belongs to the Mac, not to Mudra:
+    /// a video call sets its own and it stays when the call ends. Mudra sets the mode only when it starts the
+    /// camera, since macOS does not say whether another app is still using it (`isInUseByAnotherApplication`
+    /// is false even then) and changing it mid-call would change the call's picture.
+    private var frameSize: (width: Int, height: Int)?
     private var watchdog: DispatchSourceTimer?
 
     /// Seconds between analysed frames: slow while no hand is in view.
@@ -90,8 +93,7 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         lastRestart = now
         lastFrame = now
         session.stopRunning()
-        session.startRunning()
-        fitFormat()
+        fitFormat(starting: true)
     }
 
     /// Automatic means the Mac's own camera when it has a usable one. The system
@@ -144,10 +146,10 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
         if !session.isRunning {
             lastFrame = CACurrentMediaTime()
-            session.startRunning()
-            fresh = true
+            fitFormat(starting: true)
+        } else if fresh {
+            fitFormat()
         }
-        if fresh { fitFormat() }
         report(session.isRunning ? .watching(camera: target.localizedName) : .noCamera)
     }
 
@@ -165,8 +167,8 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             return false
         }
         session.beginConfiguration()
-        // Only until `fitFormat` picks the camera's own mode: a 640×480 preset crops the sides off a wide camera.
-        if session.canSetSessionPreset(.vga640x480) { session.sessionPreset = .vga640x480 }
+        // No preset: `fitFormat` picks the camera's mode once the session runs. A 640×480 preset crops the sides
+        // off a wide webcam, and on a MacBook's camera it leaves the frames at 1920×1080 whatever mode is set.
         session.addInput(input)
         if !outputAdded {
             let output = AVCaptureVideoDataOutput()
@@ -193,51 +195,67 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// About 15 frames a second: a hold is only a few frames long, and faster costs power.
     private static let wantedRate = 15.0
 
-    /// Puts the camera in its smallest mode that still shows its whole view, at about 15 frames a second.
+    /// Puts the camera in a small mode of its own shape, which shows its whole width, at about 15 frames a second.
     /// A mode of another shape is a crop: 640×480 on a 16:9 webcam loses an eighth of the picture at each side.
-    /// Runs after the session starts, because starting it applies the session's preset again.
-    private func fitFormat() {
-        guard let device, session.isRunning else { return }
+    private func fitFormat(starting: Bool = false) {
+        // Whatever happens below, a session that was to be started is started.
+        var started = false
+        defer { if starting, !started { session.startRunning() } }
+        guard let device, starting || session.isRunning else { return }
         func size(_ format: AVCaptureDevice.Format) -> CMVideoDimensions { CMVideoFormatDescriptionGetDimensions(format.formatDescription) }
         func pixels(_ format: AVCaptureDevice.Format) -> Int { Int(size(format).width) * Int(size(format).height) }
         func shape(_ format: AVCaptureDevice.Format) -> Double { Double(size(format).width) / Double(max(size(format).height, 1)) }
         // The slowest frame rate the mode offers at or above the wanted one, otherwise its fastest.
+        // Cameras list rates such as 14.985 or 15.000015, so "at" has a little slack, and a fixed
+        // rate is asked for with the camera's own duration: any other value is refused.
         func rate(_ format: AVCaptureDevice.Format) -> (duration: CMTime, perSecond: Double)? {
             let ranges = format.videoSupportedFrameRateRanges
-            if let range = ranges.first(where: { $0.minFrameRate <= Self.wantedRate && Self.wantedRate <= $0.maxFrameRate }) {
-                // Some cameras list fixed rates such as 15.000015 that only their own duration matches.
-                let exact = range.minFrameRate == range.maxFrameRate
-                return (exact ? range.minFrameDuration : CMTime(value: 1, timescale: CMTimeScale(Self.wantedRate)), Self.wantedRate)
+            let floor = Self.wantedRate - 0.5
+            let atOrAbove = ranges.compactMap { range -> (duration: CMTime, perSecond: Double)? in
+                if range.minFrameRate >= floor { return (range.maxFrameDuration, range.minFrameRate) }
+                if range.maxFrameRate >= Self.wantedRate { return (CMTime(value: 1, timescale: CMTimeScale(Self.wantedRate)), Self.wantedRate) }
+                if range.maxFrameRate >= floor { return (range.minFrameDuration, range.maxFrameRate) }
+                return nil
             }
-            let range = ranges.filter { $0.maxFrameRate >= Self.wantedRate }.min { $0.maxFrameRate < $1.maxFrameRate }
-                ?? ranges.max { $0.maxFrameRate < $1.maxFrameRate }
-            return range.map { ($0.minFrameDuration, $0.maxFrameRate) }
+            if let slowest = atOrAbove.min(by: { $0.perSecond < $1.perSecond }) { return slowest }
+            return ranges.max { $0.maxFrameRate < $1.maxFrameRate }.map { ($0.minFrameDuration, $0.maxFrameRate) }
         }
 
-        let formats = device.formats.filter { rate($0) != nil }
-        guard let largest = formats.max(by: { pixels($0) < pixels($1) }) else { return }
-        let whole = formats.filter { abs(shape($0) - shape(largest)) < 0.03 }
+        // A mode too slow to catch a hold (a webcam's full resolution can be 5 frames a second) does not count.
+        let usable = device.formats.filter { (rate($0)?.perSecond ?? 0) >= 10 }
+        // The camera's own shape is that of its largest 4:3 or 16:9 mode. Square, upright and cinema-wide
+        // modes are left out: on a MacBook the square one has the most pixels and shows less to the sides.
+        // A camera with neither is taken as it comes.
+        let shaped = usable.filter { abs(shape($0) - 4.0 / 3) < 0.03 || abs(shape($0) - 16.0 / 9) < 0.03 }
+        let common = !shaped.isEmpty ? shaped : !usable.isEmpty ? usable : device.formats
+        guard let largest = common.max(by: { pixels($0) < pixels($1) }) else { return }
+        let whole = common.filter { abs(shape($0) - shape(largest)) < 0.03 }
         // Among equal sizes, the one Vision reads without converting.
-        let byCost = whole.sorted {
-            pixels($0) != pixels($1) ? pixels($0) < pixels($1)
-                : CMFormatDescriptionGetMediaSubType($0.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        func direct(_ format: AVCaptureDevice.Format) -> Bool {
+            CMFormatDescriptionGetMediaSubType(format.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         }
+        let byCost = whole.sorted { pixels($0) != pixels($1) ? pixels($0) < pixels($1) : direct($0) && !direct($1) }
         // The size nearest the wanted one, as a ratio, so a camera whose next mode up is huge stays small.
         let nearest = byCost.min { abs(log(Double(pixels($0)) / Self.wantedPixels)) < abs(log(Double(pixels($1)) / Self.wantedPixels)) }
         guard let format = nearest,
               let (duration, perSecond) = rate(format) else { return }
         do {
             try device.lockForConfiguration()
-            if device.activeFormat != format { device.activeFormat = format }
+            device.activeFormat = format
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
+            // Started with the camera still locked: on macOS a session that starts otherwise puts its own mode back.
+            if starting {
+                session.startRunning()
+                started = true
+            }
             device.unlockForConfiguration()
         } catch {
             return Log.write("cannot set the camera's mode: \(error.localizedDescription)")
         }
         let chosen = size(format)
         Log.write("camera mode: \(chosen.width)×\(chosen.height) at \(Int(perSecond.rounded())) a second")
-        logFrameSize = true
+        frameSize = nil
     }
 
     private func report(_ new: State) {
@@ -254,9 +272,12 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = CACurrentMediaTime()
         lastFrame = now
-        if logFrameSize, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
-            logFrameSize = false
-            Log.write("frames arrive at \(CVPixelBufferGetWidth(pixels))×\(CVPixelBufferGetHeight(pixels))")
+        if let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            let size = (width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
+            if size.width != frameSize?.width || size.height != frameSize?.height {
+                frameSize = size
+                Log.write("frames arrive at \(size.width)×\(size.height)")
+            }
         }
         let interval = now - lastHandSeen < 2 ? activeInterval : idleInterval
         guard now - lastProcessed >= interval,
