@@ -47,6 +47,8 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var lastHandTold: CFTimeInterval = 0
     private var lastFrame: CFTimeInterval = 0
     private var lastRestart: CFTimeInterval = 0
+    /// Set when the camera's mode changes, so the size of the frames that then arrive is logged once.
+    private var logFrameSize = false
     private var watchdog: DispatchSourceTimer?
 
     /// Seconds between analysed frames: slow while no hand is in view.
@@ -89,6 +91,7 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         lastFrame = now
         session.stopRunning()
         session.startRunning()
+        fitFormat()
     }
 
     /// Automatic means the Mac's own camera when it has a usable one. The system
@@ -131,14 +134,20 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             detach()
             return report(.noCamera)
         }
-        if target.uniqueID != device?.uniqueID, !attach(target) {
-            if session.isRunning { session.stopRunning() }
-            return report(.noCamera)
+        var fresh = false
+        if target.uniqueID != device?.uniqueID {
+            guard attach(target) else {
+                if session.isRunning { session.stopRunning() }
+                return report(.noCamera)
+            }
+            fresh = true
         }
         if !session.isRunning {
             lastFrame = CACurrentMediaTime()
             session.startRunning()
+            fresh = true
         }
+        if fresh { fitFormat() }
         report(session.isRunning ? .watching(camera: target.localizedName) : .noCamera)
     }
 
@@ -156,11 +165,14 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             return false
         }
         session.beginConfiguration()
+        // Only until `fitFormat` picks the camera's own mode: a 640×480 preset crops the sides off a wide camera.
         if session.canSetSessionPreset(.vga640x480) { session.sessionPreset = .vga640x480 }
         session.addInput(input)
         if !outputAdded {
             let output = AVCaptureVideoDataOutput()
             output.alwaysDiscardsLateVideoFrames = true
+            // Frames at the camera's own size, in the layout Vision reads without converting.
+            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
             output.setSampleBufferDelegate(self, queue: queue)
             guard session.canAddOutput(output) else {
                 session.commitConfiguration()
@@ -171,21 +183,61 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             outputAdded = true
         }
         session.commitConfiguration()
-
-        // Ask the camera for a slow frame rate, but not below about 15 a second: a hold is only a few frames long.
-        if let slowest = target.activeFormat.videoSupportedFrameRateRanges.min(by: { $0.minFrameRate < $1.minFrameRate }),
-           (try? target.lockForConfiguration()) != nil {
-            let duration = slowest.minFrameRate >= 12
-                ? slowest.maxFrameDuration
-                : CMTime(value: 1, timescale: CMTimeScale(min(15, slowest.maxFrameRate).rounded()))
-            target.activeVideoMinFrameDuration = duration
-            target.activeVideoMaxFrameDuration = duration
-            target.unlockForConfiguration()
-        }
-        let rate = target.activeVideoMinFrameDuration
-        if verbose, rate.value > 0 { Log.write("camera frames: \(Double(rate.timescale) / Double(rate.value)) a second") }
         device = target
         return true
+    }
+
+    /// Frames of about 960×540: enough detail for a hand across a room, and measured on an M4
+    /// to cost no more CPU than 640×480, since Vision scales every frame down itself.
+    private static let wantedPixels = 960.0 * 540
+    /// About 15 frames a second: a hold is only a few frames long, and faster costs power.
+    private static let wantedRate = 15.0
+
+    /// Puts the camera in its smallest mode that still shows its whole view, at about 15 frames a second.
+    /// A mode of another shape is a crop: 640×480 on a 16:9 webcam loses an eighth of the picture at each side.
+    /// Runs after the session starts, because starting it applies the session's preset again.
+    private func fitFormat() {
+        guard let device, session.isRunning else { return }
+        func size(_ format: AVCaptureDevice.Format) -> CMVideoDimensions { CMVideoFormatDescriptionGetDimensions(format.formatDescription) }
+        func pixels(_ format: AVCaptureDevice.Format) -> Int { Int(size(format).width) * Int(size(format).height) }
+        func shape(_ format: AVCaptureDevice.Format) -> Double { Double(size(format).width) / Double(max(size(format).height, 1)) }
+        // The slowest frame rate the mode offers at or above the wanted one, otherwise its fastest.
+        func rate(_ format: AVCaptureDevice.Format) -> (duration: CMTime, perSecond: Double)? {
+            let ranges = format.videoSupportedFrameRateRanges
+            if let range = ranges.first(where: { $0.minFrameRate <= Self.wantedRate && Self.wantedRate <= $0.maxFrameRate }) {
+                // Some cameras list fixed rates such as 15.000015 that only their own duration matches.
+                let exact = range.minFrameRate == range.maxFrameRate
+                return (exact ? range.minFrameDuration : CMTime(value: 1, timescale: CMTimeScale(Self.wantedRate)), Self.wantedRate)
+            }
+            let range = ranges.filter { $0.maxFrameRate >= Self.wantedRate }.min { $0.maxFrameRate < $1.maxFrameRate }
+                ?? ranges.max { $0.maxFrameRate < $1.maxFrameRate }
+            return range.map { ($0.minFrameDuration, $0.maxFrameRate) }
+        }
+
+        let formats = device.formats.filter { rate($0) != nil }
+        guard let largest = formats.max(by: { pixels($0) < pixels($1) }) else { return }
+        let whole = formats.filter { abs(shape($0) - shape(largest)) < 0.03 }
+        // Among equal sizes, the one Vision reads without converting.
+        let byCost = whole.sorted {
+            pixels($0) != pixels($1) ? pixels($0) < pixels($1)
+                : CMFormatDescriptionGetMediaSubType($0.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        }
+        // The size nearest the wanted one, as a ratio, so a camera whose next mode up is huge stays small.
+        let nearest = byCost.min { abs(log(Double(pixels($0)) / Self.wantedPixels)) < abs(log(Double(pixels($1)) / Self.wantedPixels)) }
+        guard let format = nearest,
+              let (duration, perSecond) = rate(format) else { return }
+        do {
+            try device.lockForConfiguration()
+            if device.activeFormat != format { device.activeFormat = format }
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
+            device.unlockForConfiguration()
+        } catch {
+            return Log.write("cannot set the camera's mode: \(error.localizedDescription)")
+        }
+        let chosen = size(format)
+        Log.write("camera mode: \(chosen.width)×\(chosen.height) at \(Int(perSecond.rounded())) a second")
+        logFrameSize = true
     }
 
     private func report(_ new: State) {
@@ -202,6 +254,10 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = CACurrentMediaTime()
         lastFrame = now
+        if logFrameSize, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            logFrameSize = false
+            Log.write("frames arrive at \(CVPixelBufferGetWidth(pixels))×\(CVPixelBufferGetHeight(pixels))")
+        }
         let interval = now - lastHandSeen < 2 ? activeInterval : idleInterval
         guard now - lastProcessed >= interval,
               let pixels = CMSampleBufferGetImageBuffer(sampleBuffer)
