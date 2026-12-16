@@ -35,6 +35,23 @@ Frames are analysed in memory on your Mac with Apple's Vision framework. They ar
 
 The code is here so that you can check all of that.
 
+## How much it uses
+
+These are rough first numbers, not a proper benchmark. I will keep updating them as I measure more.
+
+On an M4 Mac mini (10 cores) with a USB webcam, Activity Monitor shows Mudra 0.5.17 using:
+
+| | Of one core | Of the whole CPU |
+|---|---|---|
+| Watching, no hand in view | about 7% | about 0.7% |
+| A hand up | 15 to 18% | about 1.5 to 1.8% |
+
+Memory is between about 60 and 200 MB.
+
+Back of the envelope, that is about half a watt for Mudra and about 2 watts for the webcam (both estimated, not measured). Running it through an 8-hour working day comes to about 7 kWh a year, or about €3 a year at German electricity prices of about €0.40 per kWh. Most of that is the webcam, not the app.
+
+Not measured yet: battery drain on a laptop, older and Intel Macs, and the built-in camera. If you measure it on your Mac, please open an issue with the numbers.
+
 ## Updates and feedback
 
 Mudra offers a new version when there is one and installs it itself; an update is accepted only if it is signed by the same developer and notarized by Apple. "Send Feedback", in the menu and in Settings, drafts a mail in your own mail app with a few details about your setup that you can read and delete before sending. Bugs and ideas are also welcome as issues here.
