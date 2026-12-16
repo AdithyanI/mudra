@@ -30,6 +30,9 @@ if curl -fsI "$host/releases/Mudra-$version.dmg" >/dev/null 2>&1; then
   echo "Mudra-$version.dmg is already published; bump the version numbers and release again" >&2; exit 1
 fi
 xcrun stapler validate "$dmg" >/dev/null || { echo "$dmg is not notarized and stapled" >&2; exit 1; }
+# What changed, for the GitHub release: this version's section of CHANGELOG.md.
+notes=$(awk -v v="## $version" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md | sed -e '/./,$!d')
+[[ -n "$notes" ]] || { echo "CHANGELOG.md has no section '## $version'; write what changed first" >&2; exit 1; }
 sha=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
 
 feed=build/release/latest.json
@@ -50,6 +53,8 @@ curl -fsS "$host/latest.json"
 # The same DMG on GitHub, tagged at the commit it was built from. A failure here leaves the
 # update feed published; run just this command again.
 gh release create "v$version" "$dmg" --target "$(git rev-parse HEAD)" --title "Mudra $version" --latest \
-  --notes "Download the DMG below, or from https://mudra.adithyan.io. SHA-256: $sha" ||
+  --notes "$notes
+
+Download the DMG below, or from https://mudra.adithyan.io. SHA-256: $sha" ||
   echo "The GitHub release failed; run: gh release create v$version $dmg --target $(git rev-parse HEAD) --title 'Mudra $version'" >&2
 echo "Published $version (build $build). The site's download link is a redirect in the website's own repository; point it at Mudra-$version.dmg."
