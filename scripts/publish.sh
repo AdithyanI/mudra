@@ -8,6 +8,11 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 [[ -f release.local.env ]] && source release.local.env
+command -v gh >/dev/null || { echo "gh is missing; it makes the GitHub release (brew install gh)" >&2; exit 1; }
+# The GitHub release is tagged at this commit, so it has to be what was built and pushed.
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "Commit your changes first: the release is tagged at HEAD" >&2; exit 1; }
+git fetch -q origin
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse @{u})" ]] || { echo "Push first: HEAD is not what origin has" >&2; exit 1; }
 for name in MUDRA_CLOUDFLARE_API_TOKEN_FILE MUDRA_CLOUDFLARE_ACCOUNT_ID_FILE; do
   [[ -f "${!name:-}" ]] || { echo "$name is not set to a file; see release.env.example" >&2; exit 1; }
 done
@@ -42,4 +47,9 @@ served=$(curl -fsSL "$host/releases/Mudra-$version.dmg" | shasum -a 256 | cut -d
 [[ "$served" == "$sha" ]] || { echo "The served DMG does not match the built one; latest.json was left as it was" >&2; exit 1; }
 put latest.json "$feed" application/json "no-cache"
 curl -fsS "$host/latest.json"
+# The same DMG on GitHub, tagged at the commit it was built from. A failure here leaves the
+# update feed published; run just this command again.
+gh release create "v$version" "$dmg" --target "$(git rev-parse HEAD)" --title "Mudra $version" --latest \
+  --notes "Download the DMG below, or from https://mudra.adithyan.io. SHA-256: $sha" ||
+  echo "The GitHub release failed; run: gh release create v$version $dmg --target $(git rev-parse HEAD) --title 'Mudra $version'" >&2
 echo "Published $version (build $build). The site's download link is a redirect in the website's own repository; point it at Mudra-$version.dmg."
