@@ -36,12 +36,11 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     // Everything below is touched only on `queue`.
     private var wanted = false
     private var cameraID: String?
-    private var poses: [Pose: Hands] = [:]
     private var reportSight = false
     private var device: AVCaptureDevice?
     private var outputAdded = false
     private var state = State.off
-    private var gesture = HoldGesture()
+    private var judge = Judge()
     private var lastProcessed: CFTimeInterval = 0
     private var lastHandSeen: CFTimeInterval = 0
     private var lastHandTold: CFTimeInterval = 0
@@ -115,9 +114,12 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         queue.async {
             self.wanted = wanted
             self.cameraID = cameraID
-            self.poses = poses
-            self.gesture.holdTime = holdTime
-            self.gesture.rearmOnChange = tour
+            self.judge.poses = poses
+            self.judge.gesture.holdTime = holdTime
+            self.judge.gesture.rearmOnChange = tour
+            #if EVAL
+            Recorder.shared.event("config", ["poses": Dictionary(uniqueKeysWithValues: poses.map { ($0.key.rawValue, "\($0.value)") }), "hold": holdTime, "tour": tour])
+            #endif
             self.reportSight = reportSight
             self.reconcile()
         }
@@ -126,7 +128,10 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private func reconcile() {
         guard wanted else {
             if session.isRunning { session.stopRunning() }
-            gesture.reset()
+            judge.gesture.reset()
+            #if EVAL
+            Recorder.shared.event("reset")
+            #endif
             return report(.off)
         }
         // The chosen camera if it is plugged in, otherwise whatever the system prefers.
@@ -277,6 +282,9 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             if size.width != frameSize?.width || size.height != frameSize?.height {
                 frameSize = size
                 Log.write("frames arrive at \(size.width)×\(size.height)")
+                #if EVAL
+                Recorder.shared.event("camera", ["name": device?.localizedName ?? "?", "w": size.width, "h": size.height])
+                #endif
             }
         }
         let interval = now - lastHandSeen < 2 ? activeInterval : idleInterval
@@ -289,10 +297,12 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard (try? handler.perform([request])) != nil else { return }
         let hands = request.results ?? []
         let aspect = CGFloat(CVPixelBufferGetWidth(pixels)) / CGFloat(CVPixelBufferGetHeight(pixels))
-        // The nearest hand is the one at the Mac. Hands much smaller than it belong to someone further back.
-        let all = hands.compactMap { HandReader.read($0, aspect: aspect) }.sorted { $0.palm > $1.palm }
-        let readings = all.filter { $0.palm >= (all.first?.palm ?? 0) * 0.6 }
-        let posed = readings.first { $0.pose != nil }
+        let samples = hands.compactMap(HandSample.init)
+        #if EVAL
+        Recorder.shared.frame(at: now, pixels: pixels, hands: samples, count: hands.count)
+        #endif
+        let seen = judge.frame(samples, count: hands.count, aspect: aspect, at: now)
+        let readings = seen.readings, posed = seen.posed
         if !hands.isEmpty {
             lastHandSeen = now
             if now - lastHandTold > 5 {
@@ -308,12 +318,11 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             let sight = Sight(hands: hands.count, pose: posed?.pose, isLeft: (posed ?? readings.first)?.isLeft)
             DispatchQueue.main.async { self.onSight?(sight) }
         }
-        // A pose that is switched off, or made with a hand it is not set for, counts as no pose at all.
-        let live = readings.first { reading in reading.pose.flatMap { poses[$0] }?.allows(reading.isLeft) == true }
-        let either = live?.pose.flatMap { poses[$0] } == .either
-        if let pose = gesture.update(live, hand: either ? nil : live?.isLeft, handInView: !hands.isEmpty, at: now) {
-            let isLeft = live?.isLeft
-            DispatchQueue.main.async { self.onTrigger?(pose, isLeft) }
+        if let fired = seen.fired {
+            #if EVAL
+            Recorder.shared.event("fire", ["pose": fired.pose.rawValue, "left": fired.isLeft.map { $0 as Any } ?? NSNull()], at: now)
+            #endif
+            DispatchQueue.main.async { self.onTrigger?(fired.pose, fired.isLeft) }
         }
     }
 }

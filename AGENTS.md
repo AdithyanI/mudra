@@ -4,7 +4,7 @@ A macOS menu bar app that watches the camera for hand gestures and turns them in
 
 ## Routing
 
-- Poses, their thresholds and the hold rule: `Sources/Mudra/Gesture.swift`. Camera and frame pacing: `Sources/Mudra/CameraWatcher.swift`. Saved settings and their defaults: `Sources/Mudra/Settings.swift`. How an action is carried out: `Sources/Mudra/Action.swift`. Settings window: `Sources/Mudra/SettingsView.swift`. Menu and wiring: `Sources/Mudra/AppDelegate.swift`. Update check, install and the move out of the disk image: `Sources/Mudra/Updater.swift`.
+- Poses, their thresholds and the hold rule: `Sources/Mudra/Gesture.swift`. Camera and frame pacing: `Sources/Mudra/CameraWatcher.swift`. Saved settings and their defaults: `Sources/Mudra/Settings.swift`. How an action is carried out: `Sources/Mudra/Action.swift`. Settings window: `Sources/Mudra/SettingsView.swift`. Menu and wiring: `Sources/Mudra/AppDelegate.swift`. Update check, install and the move out of the disk image: `Sources/Mudra/Updater.swift`. The eval build's recorder and sample sessions: `Sources/Mudra/Recorder.swift`; its replay: `Sources/Mudra/Eval.swift`.
 - Settings live in `~/Library/Application Support/Mudra/settings.json`, read at launch. Quit Mudra before editing it by hand; a file that does not parse is moved to `settings.broken.json`.
 
 ## Build and verify
@@ -18,13 +18,16 @@ A macOS menu bar app that watches the camera for hand gestures and turns them in
 - `scripts/forget-mudra.sh --yes` makes a Mac forget Mudra (app, settings, log, both permissions) for a first-run test from scratch.
 - A threshold in `HandReader` is changed from a measurement, not a guess: switch the verbose log on, hold the hand in known positions in a known order, and read what was logged. The palm-side rule for the open palm was set that way.
 - The app icon is built by `scripts/make-icon.swift`: it draws the plate and places the hand from `scripts/icon-glyph.png` (white on clear; the Gyan mudra, generated and chosen in December 2026). Run `scripts/make-icon.sh` after changing either.
+- Recognition is tuned against recordings, with the eval build: `scripts/install-app.sh --eval` (`scripts/build-app.sh --eval` compiles with `EVAL`, adds `-eval` to the version and switches off the update check). Everything for it sits behind `#if EVAL`, so the normal and released app hold none of it; `Judge` in `Gesture.swift` is the one path a frame takes to a pose and a fire, live and in the replay alike. Recordings go to the folder in its Settings (default `~/Library/Application Support/Mudra/eval`; Adi may point it at an external disk): one `.jsonl` per launch with each analysed frame's hand points while a hand is in view, what fired, the settings in force, sample-session cues (what was asked for, and when) and the marks made from the Eval menu, plus `.mov` clips of the same frames (a frame at `t` is at `t` minus its `clip` line's `t` in the clip).
+- `scripts/eval.sh [files or folders]` replays them through the rules as they are now and scores fires against the cues and marks; `--frames <from> <to>` prints each frame in that stretch with its fingers as the rule saw them. To tune: change a rule, replay, compare the `SCORE` line over every recording kept, and look at the clip's stills (ffmpeg) before blaming a threshold. It checks the change; the real gesture in front of the camera is still the proof.
 - `scripts/check-fast.sh` is the commit gate; `scripts/check-full.sh` also compiles.
 
 ## Rules
 
 - Apple frameworks only (AVFoundation, Vision, AppKit, SwiftUI, ServiceManagement, CryptoKit, Security); no third-party dependencies.
 - Frames are analysed in memory on the Mac and never stored or sent anywhere. The app's only network use is the update check in `Updater.swift`, which fetches and sends nothing about the person; keep it that way, it is a promise on the website and in the welcome.
-- The repository is public: no secrets, machine paths or private notes in tracked files or commit messages.
+- The repository is public: no secrets, machine paths or private notes in tracked files or commit messages. Recordings are pictures of a person at a desk: they are never committed, copied off the Mac or put in a tracked file.
+- The eval build is never released or published, and the recorder stays behind `#if EVAL`: the downloaded app must not be able to record.
 - Copies already installed update themselves, so every release must keep what they check: the feed at `mudra-updates.adithyan.io/latest.json` answering 200 with `version`, `build` (a whole number, higher each time), `url` (https, same host) and `sha256`; a Developer ID signed, notarized DMG with `Mudra.app` at its root; the same bundle identifier and team; a build that still runs on macOS 14.4; and no bot protection on that hostname.
 - What a gesture is set to do is private: it is never logged in full, sent, or put in the feedback mail's details.
 - Apple's SF Symbols may be used inside the app but not in the app icon.

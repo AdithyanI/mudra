@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Builds Mudra, replaces /Applications/Mudra.app and starts it.
+# Builds Mudra, replaces /Applications/Mudra.app and starts it. --eval installs
+# the eval build (see build-app.sh); without it, the normal app goes back.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-scripts/build-app.sh
+scripts/build-app.sh "$@"
 pkill -x Mudra || true
 # Opening while the old copy is still quitting fails, as only one may run.
 while pgrep -x Mudra >/dev/null; do sleep 0.2; done

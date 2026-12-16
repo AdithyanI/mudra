@@ -179,6 +179,10 @@ struct SettingsView: View {
                 Toggle("Show its name on screen", isOn: $store.settings.hud)
             }
 
+            #if EVAL
+            EvalSection()
+            #endif
+
             Section("General") {
                 Toggle("Open Mudra at login", isOn: Binding(get: { live.openAtLogin }, set: live.setOpenAtLogin))
                     .disabled(Relocation.misplaced)
@@ -206,7 +210,7 @@ struct SettingsView: View {
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Frames are analysed on this Mac and never stored or sent anywhere.")
+                        Text(Self.privacyLine)
                             .foregroundStyle(.secondary)
                         HStack(spacing: 6) {
                             Link("mudra.adithyan.io", destination: URL(string: "https://mudra.adithyan.io")!)
@@ -223,6 +227,12 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
     }
+
+    #if EVAL
+    private static let privacyLine = "Eval build: what the camera sees can be recorded to this Mac, as set above. Nothing is sent anywhere."
+    #else
+    private static let privacyLine = "Frames are analysed on this Mac and never stored or sent anywhere."
+    #endif
 
     /// The version, what is known about a newer one, and the one thing to do about it.
     private var update: some View {
@@ -761,3 +771,53 @@ private struct KeyRecorder: View {
         monitor = nil
     }
 }
+
+#if EVAL
+/// The eval build's own settings: whether and where it records. Kept in the app's defaults, which `Recorder` reads.
+private struct EvalSection: View {
+    @AppStorage("record") private var record = true
+    @AppStorage("evalClips") private var clips = true
+    @AppStorage("evalClipGB") private var clipGB = 20.0
+    @AppStorage("evalFolder") private var folder = ""
+
+    var body: some View {
+        Section("Eval build") {
+            Toggle(isOn: $record) {
+                Text("Record what the camera sees")
+                Text("While a hand is in view: the hand points of every analysed frame, what fired, and what you mark from the menu's Eval submenu. scripts/eval.sh replays it against the current rules.")
+            }
+            Toggle(isOn: $clips) {
+                Text("Keep video clips too")
+                Text("The same frames as video, to see what the camera saw when a gesture was missed.")
+            }
+            .disabled(!record)
+            Picker("Keep clips up to", selection: $clipGB) {
+                ForEach([5.0, 20, 100, 500], id: \.self) { Text("\(Int($0)) GB").tag($0) }
+            }
+            .disabled(!record || !clips)
+            LabeledContent("Save to") {
+                HStack {
+                    Text(folder.isEmpty ? "Application Support/Mudra/eval" : (folder as NSString).abbreviatingWithTildeInPath)
+                        .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                    Button("Choose…", action: choose)
+                    if !folder.isEmpty { Button("Default") { folder = "" } }
+                    Button("Show") {
+                        try? FileManager.default.createDirectory(at: Recorder.folder, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(Recorder.folder)
+                    }
+                }
+            }
+        }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Record Here"
+        panel.directoryURL = Recorder.folder
+        if panel.runModal() == .OK, let url = panel.url { folder = url.path }
+    }
+}
+#endif

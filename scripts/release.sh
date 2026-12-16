@@ -15,6 +15,7 @@ MUDRA_RELEASE=1 scripts/build-app.sh >/dev/null
 app=build/Mudra.app
 codesign --verify --strict "$app"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+[[ "$version" != *-eval ]] || { echo "build/Mudra.app is an eval build; it is never released" >&2; exit 1; }
 
 out=build/release
 dmg=$out/Mudra-$version.dmg

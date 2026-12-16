@@ -9,6 +9,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let watcher = CameraWatcher()
     private let hud = HUD()
     private let updater = Updater()
+    #if EVAL
+    private let session = SampleSession()
+    private let recordItem = NSMenuItem(title: "Record What the Camera Sees", action: #selector(toggleRecording), keyEquivalent: "")
+    private let thumbsItem = NSMenuItem(title: "Sample Session: Thumbs (3 min)", action: #selector(sampleThumbs), keyEquivalent: "")
+    private let allItem = NSMenuItem(title: "Sample Session: Every Gesture (6 min)", action: #selector(sampleAll), keyEquivalent: "")
+    private var sampling: Bool { session.running }
+    #else
+    private let sampling = false
+    #endif
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let watchingItem = NSMenuItem(title: "Watch for Gestures", action: #selector(toggleWatching), keyEquivalent: "")
@@ -57,6 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.apply()
         }
         live.onPracticeChange = { [weak self] in self?.apply() }
+        #if EVAL
+        session.onChange = { [weak self] in self?.apply() }
+        #endif
         watcher.onTrigger = { [weak self] in self?.fire($0, hand: $1, test: false) }
         watcher.onState = { [weak self] in
             self?.watcherState = $0
@@ -81,6 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Looking for a newer version waits for the welcome, which says that it happens.
         updater.allowed = { [weak self] in self.map { $0.store.settings.checkForUpdates && !$0.live.welcome } ?? false }
+        #if EVAL
+        // An update would put the released app, without the recorder, in place of this one.
+        updater.allowed = { false }
+        #endif
         updater.onAvailable = { [weak self] version, announced in
             self?.updateItem.title = "Install Mudra \(version) and Relaunch"
             // Asked once for each version; after "Later" it waits in the menu and in Settings.
@@ -263,6 +279,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusLine.isEnabled = false
         menu.addItem(statusLine)
         menu.addItem(.separator())
+        #if EVAL
+        let eval = NSMenu(title: "Eval")
+        eval.autoenablesItems = false
+        let marks = [
+            NSMenuItem(title: "That Should Have Fired", action: #selector(markMissed), keyEquivalent: ""),
+            NSMenuItem(title: "That Should Not Have Fired", action: #selector(markWrong), keyEquivalent: ""),
+        ]
+        let folder = NSMenuItem(title: "Show Recordings", action: #selector(showRecordings), keyEquivalent: "")
+        for item in [recordItem, .separator(), marks[0], marks[1], .separator(), thumbsItem, allItem, .separator(), folder] {
+            item.target = self
+            eval.addItem(item)
+        }
+        let holder = NSMenuItem(title: "Eval", action: nil, keyEquivalent: "")
+        holder.submenu = eval
+        menu.addItem(holder)
+        menu.addItem(.separator())
+        #endif
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -311,14 +344,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func apply() {
         let settings = store.settings
         // Practice looks for every pose, switched on or not.
-        let poses = live.practice ? Dictionary(uniqueKeysWithValues: Pose.allCases.map { ($0, Hands.either) }) : settings.enabledHands
+        let poses = live.practice || sampling ? Dictionary(uniqueKeysWithValues: Pose.allCases.map { ($0, Hands.either) }) : settings.enabledHands
         let settingsOpen = settingsWindow?.isVisible == true
         // With Settings open the camera runs even with every gesture off, so a pose can be tried before it is switched on.
         // Looked at every time: the permission can be given or taken away in System Settings while Mudra runs.
         let access = AVCaptureDevice.authorizationStatus(for: .video)
         if cameraAsked { cameraDenied = access == .denied || access == .restricted }
         let wanted = cameraAsked && settings.watching && !resting && screenAwake && !screenLocked && access == .authorized && (!poses.isEmpty || settingsOpen)
-        watcher.update(wanted: wanted, cameraID: settings.cameraID, poses: poses, holdTime: settings.holdTime, reportSight: settingsOpen, tour: live.practice)
+        watcher.update(wanted: wanted, cameraID: settings.cameraID, poses: poses, holdTime: settings.holdTime, reportSight: settingsOpen, tour: live.practice && !sampling)
         refresh()
     }
 
@@ -347,6 +380,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         watchingItem.state = settings.watching ? .on : .off
         practiceItem.state = live.practice ? .on : .off
+        #if EVAL
+        recordItem.state = Recorder.shared.on ? .on : .off
+        thumbsItem.title = session.running ? "Stop the Sample Session" : "Sample Session: Thumbs (3 min)"
+        allItem.isHidden = session.running
+        #endif
         switch camera {
         case .denied: statusLine.title = "No camera access"
         case .noCamera: statusLine.title = "No camera found"
@@ -401,6 +439,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func fire(_ pose: Pose, hand: Bool? = nil, test: Bool) {
         let settings = store.settings
         let setting = settings[pose]
+        #if EVAL
+        if session.running, !test {
+            // Shown and heard, as a gesture is in daily use, but nothing runs.
+            let which = hand.map { $0 ? " · left hand" : " · right hand" } ?? ""
+            if settings.sound { Chime.play(Chime.fired) }
+            hud.show("✓ \(pose.emoji)\(which)     \(session.current)", linger: 3)
+            return
+        }
+        #endif
         if live.practice, !test {
             let which = hand.map { $0 ? "left" : "right" }
             Log.write("practice: \(pose.rawValue) \(which ?? "unknown") hand")
@@ -511,6 +558,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func sendFeedback() {
         NSWorkspace.shared.open(Feedback.url(store.settings, cameras: CameraWatcher.cameras()))
     }
+
+    #if EVAL
+    func applicationWillTerminate(_ notification: Notification) {
+        Recorder.shared.finish()
+    }
+
+    @objc private func toggleRecording() {
+        Recorder.shared.on.toggle()
+        refresh()
+    }
+
+    @objc private func sampleThumbs() {
+        if session.running { return session.stop() }
+        session.start(SampleSession.cues([.thumbsUp, .thumbsDown], rounds: 4), name: "thumbs", hud: hud)
+    }
+
+    @objc private func sampleAll() {
+        session.start(SampleSession.cues([.thumbsUp, .thumbsDown, .openPalm, .peace, .horns], rounds: 2), name: "all", hud: hud)
+    }
+
+    @objc private func markMissed() {
+        Recorder.shared.event("mark", ["what": "missed"])
+        hud.show("Noted: that should have fired")
+    }
+
+    @objc private func markWrong() {
+        Recorder.shared.event("mark", ["what": "wrong"])
+        hud.show("Noted: that should not have fired")
+    }
+
+    @objc private func showRecordings() {
+        try? FileManager.default.createDirectory(at: Recorder.folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(Recorder.folder)
+    }
+    #endif
 
     @objc private func togglePractice() {
         live.practice.toggle()

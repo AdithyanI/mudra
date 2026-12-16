@@ -38,7 +38,7 @@ Every gesture starts switched off. Each has its own switch and action in Setting
 
 Frames are analysed in memory on your Mac with Apple's Vision framework. They are never stored and never sent anywhere. The only connection Mudra makes is a daily fetch of its newest version number from mudra-updates.adithyan.io, so it can offer to update itself; there is a switch for it in Settings. The camera light is on while Mudra watches, and it stops watching when you pause it or the screen is off or locked.
 
-The code is here so that you can check all of that.
+The code is here so that you can check all of that. The one exception is the eval build described under Hacking on it, which you can only get by building it yourself; the download never contains it.
 
 ## How much it uses
 
@@ -85,6 +85,10 @@ Without signing set up, the build is ad hoc signed and macOS asks for its permis
 ## Hacking on it
 
 The app is under three thousand lines of Swift in `Sources/Mudra`. A new gesture is a case in `Pose`, a rule in `HandReader` (both in `Gesture.swift`) and a default in `Settings.swift`.
+
+### The eval build
+
+To tune recognition against real hands, `scripts/install-app.sh --eval` builds and installs an eval version of Mudra. It is the same app plus a recorder, compiled in only with that flag, and it is never released. While a hand is in view it saves to a folder on the Mac (chosen in Settings, `~/Library/Application Support/Mudra/eval` unless changed): the hand points Vision found in each analysed frame, what fired, and short video clips of the same frames (with their own switch and size limit). Recording is on by default in that build; it sends nothing anywhere, and it switches off the update check so an update cannot replace it with the normal app. Its Eval menu runs guided sample sessions (it asks for each gesture in turn) and lets you mark a gesture that should or should not have fired. `scripts/eval.sh` replays the recordings through the current rules and scores them. `scripts/install-app.sh` without the flag puts the normal app back.
 
 [AGENTS.md](AGENTS.md) is the map for coding agents, and reads well for people too: which file owns what, how to build and check, how to look at the windows without a screen, and the rules the app keeps (Apple frameworks only, nothing leaves the Mac, every release must stay updatable).
 

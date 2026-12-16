@@ -49,6 +49,26 @@ struct HandReading {
     /// Which way round the knuckles run, seen from the camera: positive when the index knuckle
     /// is clockwise of the little one about the wrist. It flips when the hand is turned over.
     let turn: CGFloat
+    /// Index to little finger as the rule saw them: u for up, c for curled, ? for neither. For the eval replay.
+    let fingers: String
+}
+
+/// One hand as Vision gave it: for each joint its x and y (0...1 of the frame) and its confidence.
+/// The recorder saves these and the replay reads them back, so both go through the same rules.
+struct HandSample: Codable {
+    /// "l", "r" or "?".
+    let c: String
+    let j: [String: [Double]]
+
+    init?(_ hand: VNHumanHandPoseObservation) {
+        guard let points = try? hand.recognizedPoints(.all) else { return nil }
+        c = hand.chirality == .left ? "l" : hand.chirality == .right ? "r" : "?"
+        var joints: [String: [Double]] = [:]
+        for (name, point) in points {
+            joints[name.rawValue.rawValue] = [Double(point.location.x), Double(point.location.y), Double(point.confidence)]
+        }
+        j = joints
+    }
 }
 
 /// Turns Vision's 21 hand points into a pose. Every threshold is in palm lengths.
@@ -79,12 +99,11 @@ enum HandReader {
         case up(CGPoint), curled, unclear
     }
 
-    static func read(_ hand: VNHumanHandPoseObservation, aspect: CGFloat) -> HandReading? {
-        guard let points = try? hand.recognizedPoints(.all) else { return nil }
+    static func read(_ hand: HandSample, aspect: CGFloat) -> HandReading? {
         // Vision gives 0...1 on both axes; scale x so distances are in frame heights.
         func point(_ joint: Joint) -> CGPoint? {
-            guard let p = points[joint], p.confidence > 0.4 else { return nil }
-            return CGPoint(x: p.location.x * aspect, y: p.location.y)
+            guard let p = hand.j[joint.rawValue.rawValue], p.count == 3, Float(p[2]) > 0.4 else { return nil }
+            return CGPoint(x: CGFloat(p[0]) * aspect, y: CGFloat(p[1]))
         }
         func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
 
@@ -108,7 +127,7 @@ enum HandReader {
             return false
         }
 
-        let isLeft: Bool? = hand.chirality == .left ? true : hand.chirality == .right ? false : nil
+        let isLeft: Bool? = hand.c == "l" ? true : hand.c == "r" ? false : nil
         var turn: CGFloat = 0
         if let index = point(.indexMCP), let little = point(.littleMCP) {
             turn = (index.x - wrist.x) * (little.y - wrist.y) - (index.y - wrist.y) * (little.x - wrist.x)
@@ -145,7 +164,14 @@ enum HandReader {
             return nil
         }
 
-        return HandReading(pose: classify(), isLeft: isLeft, wrist: wrist, palm: palm, turn: turn)
+        let shape = states.map { state -> String in
+            switch state {
+            case .up: return "u"
+            case .curled: return "c"
+            case .unclear: return "?"
+            }
+        }.joined()
+        return HandReading(pose: classify(), isLeft: isLeft, wrist: wrist, palm: palm, turn: turn, fingers: shape)
     }
 }
 
@@ -218,5 +244,32 @@ struct HoldGesture {
             held = (pose, hand, time, reading.wrist)
         }
         return nil
+    }
+}
+
+/// What one analysed frame comes to: which hands count, which shows a pose, and whether a hold just completed.
+/// The camera and the eval replay both go through this, so a recording is judged exactly as it was live.
+struct Judge {
+    /// The poses that are switched on, and for which hands.
+    var poses: [Pose: Hands] = [:]
+    var gesture = HoldGesture()
+
+    struct Seen {
+        let readings: [HandReading]
+        let posed: HandReading?
+        let fired: (pose: Pose, isLeft: Bool?)?
+    }
+
+    /// `count` is how many hands Vision found, which can be more than it could give points for.
+    mutating func frame(_ hands: [HandSample], count: Int, aspect: CGFloat, at time: Double) -> Seen {
+        // The nearest hand is the one at the Mac. Hands much smaller than it belong to someone further back.
+        let all = hands.compactMap { HandReader.read($0, aspect: aspect) }.sorted { $0.palm > $1.palm }
+        let readings = all.filter { $0.palm >= (all.first?.palm ?? 0) * 0.6 }
+        let posed = readings.first { $0.pose != nil }
+        // A pose that is switched off, or made with a hand it is not set for, counts as no pose at all.
+        let live = readings.first { reading in reading.pose.flatMap { poses[$0] }?.allows(reading.isLeft) == true }
+        let either = live?.pose.flatMap { poses[$0] } == .either
+        let pose = gesture.update(live, hand: either ? nil : live?.isLeft, handInView: count > 0, at: time)
+        return Seen(readings: readings, posed: posed, fired: pose.map { ($0, live?.isLeft) })
     }
 }
