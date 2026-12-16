@@ -73,7 +73,7 @@ scripts/build-app.sh      # builds build/Mudra.app
 open build/Mudra.app
 ```
 
-It needs Xcode's command line tools and nothing else: Apple frameworks only (AVFoundation, Vision, AppKit, SwiftUI, ServiceManagement, CryptoKit, Security), no third-party dependencies.
+It needs Xcode and nothing else. The command line tools alone are not enough, because SwiftUI's macros come with Xcode. Apple frameworks only (AVFoundation, Vision, AppKit, SwiftUI, ServiceManagement, CryptoKit, Security), no third-party dependencies.
 
 Without signing set up, the build is ad hoc signed and macOS asks for its permissions again after each build. To sign with your own Developer ID, copy `release.env.example` to `release.local.env` and fill it in. `scripts/release.sh` then builds a notarized DMG. A copy you sign yourself only updates itself from your own releases: change the address in `Sources/Mudra/Updater.swift`, or switch the check off.
 
