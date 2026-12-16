@@ -11,6 +11,11 @@ It was built for hands-free dictation: raise an open palm to start recording, ma
 **Download: [mudra.adithyan.io](https://mudra.adithyan.io)** · free, for macOS 14.4 or later
 
 <p align="center">
+  <a href="https://www.youtube.com/watch?v=KtW5u9Udv0g"><img src="https://img.youtube.com/vi/KtW5u9Udv0g/maxresdefault.jpg" width="600" alt="Watch the demo on YouTube (2:23)"></a>
+  <br><a href="https://www.youtube.com/watch?v=KtW5u9Udv0g">Watch the demo (2:23)</a>
+</p>
+
+<p align="center">
   <img src="docs/images/first-run.png" width="400" alt="The first run asks you to try three gestures">
   <img src="docs/images/settings.png" width="400" alt="Settings: each gesture has a switch and an action for each hand">
 </p>
