@@ -27,8 +27,9 @@ It was built for hands-free dictation: raise an open palm to start recording, ma
 | ✋ Open Palm | All five fingers up and spread, palm to the camera |
 | ✌️ Peace Sign | Index and middle finger up in a V, the others folded, palm to the camera |
 | 👍 Thumbs Up | A fist with the thumb pointing straight up |
-| 🤘 Horns | Index and little finger up, the middle two folded |
+| 🤘 Horns | Index and little finger up, the middle two folded, palm to the camera |
 | 👎 Thumbs Down | A fist with the thumb pointing straight down |
+| 🤙 Little Finger | Little finger straight up, the other three folded, palm to the camera |
 
 Hold a gesture still for a moment to set it off (0.2 seconds unless you change it). Nothing else runs until you lower your hand. An open palm counts only with the palm towards the camera, so a hand raised in passing does not set it off. After 30 minutes with no hand in view and no typing or mouse movement, the camera switches off until you touch the Mac again.
 

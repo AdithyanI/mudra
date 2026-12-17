@@ -3,7 +3,7 @@ import Vision
 
 /// The hand shapes Mudra knows. The raw value is the key in the settings file.
 enum Pose: String, CaseIterable, Identifiable {
-    case openPalm, peace, thumbsUp, horns, thumbsDown
+    case openPalm, peace, thumbsUp, horns, thumbsDown, littleFinger
 
     var id: String { rawValue }
 
@@ -14,6 +14,7 @@ enum Pose: String, CaseIterable, Identifiable {
         case .peace: return "Peace Sign"
         case .horns: return "Horns"
         case .thumbsDown: return "Thumbs Down"
+        case .littleFinger: return "Little Finger"
         }
     }
 
@@ -24,6 +25,7 @@ enum Pose: String, CaseIterable, Identifiable {
         case .peace: return "✌️"
         case .horns: return "🤘"
         case .thumbsDown: return "👎"
+        case .littleFinger: return "🤙"
         }
     }
 
@@ -32,8 +34,9 @@ enum Pose: String, CaseIterable, Identifiable {
         case .openPalm: return "All five fingers up and spread, palm to the camera"
         case .thumbsUp: return "A fist with the thumb pointing straight up"
         case .peace: return "Index and middle finger up in a V, the others folded, palm to the camera"
-        case .horns: return "Index and little finger up, the middle two folded"
+        case .horns: return "Index and little finger up, the middle two folded, palm to the camera"
         case .thumbsDown: return "A fist with the thumb pointing straight down"
+        case .littleFinger: return "Little finger straight up, the other three folded, palm to the camera"
         }
     }
 }
@@ -103,6 +106,12 @@ enum HandReader {
     /// A raised finger longer than this is a hand lying flat and pointing at the camera, its palm foreshortened.
     /// The same day: raised fingers ran 0.55 to 1.1 palms in a hand held up, and up to 1.8 in one at the keyboard.
     private static let maxFinger: CGFloat = 1.2
+    /// Horns and little finger: how far a raised finger may lean from straight up, as sideways travel over
+    /// upward travel (0.84 is 40°). Measured on 2026-12-17: shown on purpose they leaned up to 21°; the same
+    /// finger patterns in a hand at rest near the face leaned 16° to 81°, most of them over 38°.
+    private static let maxLean: CGFloat = 0.84
+    /// Little finger: its shortest length. On purpose it measured 0.77 to 0.88 palms, at rest 0.43 to 0.65.
+    private static let littleLength: CGFloat = 0.7
     /// Thumbs up and down: shortest thumb from its middle joint to its tip.
     private static let thumbLength: CGFloat = 0.35
 
@@ -162,8 +171,17 @@ enum HandReader {
                 // camera is a hand on the keyboard or the mouse.
                 return distance(index, middle) >= palm * minSpread && palmToCamera ? .peace : nil
             }
-            if up(0) != nil, up(3) != nil, curled(1), curled(2) {
-                return .horns
+            // Straight up from its knuckle, not leaning: a finger left out of a resting hand points anywhere.
+            func upright(_ tip: CGPoint, _ knuckle: Joint) -> Bool {
+                guard let base = point(knuckle) else { return false }
+                return abs(tip.x - base.x) <= (tip.y - base.y) * maxLean
+            }
+            if let index = up(0), let little = up(3), curled(1), curled(2) {
+                return palmToCamera && upright(index, .indexMCP) && upright(little, .littleMCP) ? .horns : nil
+            }
+            if let little = up(3), curled(0), curled(1), curled(2) {
+                guard let base = point(.littleMCP) else { return nil }
+                return palmToCamera && upright(little, .littleMCP) && distance(base, little) >= palm * littleLength ? .littleFinger : nil
             }
             if (0..<4).allSatisfy(curled) {
                 guard let tip = point(.thumbTip), let middleJoint = point(.thumbMP) else { return nil }

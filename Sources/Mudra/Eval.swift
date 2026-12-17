@@ -2,7 +2,7 @@
 import CoreGraphics
 import Foundation
 
-/// Eval build only: `Mudra --eval [--frames from to] [--fires] [files or folders]` replays recordings through the
+/// Eval build only: `Mudra --eval [--frames from to] [--fires] [--every-pose] [files or folders]` replays recordings through the
 /// rules as they are in this build and says what fired against what was asked for.
 enum Eval {
     struct Fire {
@@ -27,14 +27,17 @@ enum Eval {
 
     /// `--fires`: print every fire of the replay, to compare one set of rules with another.
     private static var listFires = false
+    /// `--every-pose`: judge as if every pose were switched on for either hand, whatever was set when it was
+    /// recorded. How a new pose would have done on old recordings, and how often it would have fired unasked.
+    private static var everyPose = false
 
     static func run(_ arguments: [String]) {
         var paths: [String] = []
         var window: ClosedRange<Double>?
         var index = 0
         while index < arguments.count {
-            if arguments[index] == "--fires" {
-                listFires = true
+            if arguments[index] == "--fires" || arguments[index] == "--every-pose" {
+                if arguments[index] == "--fires" { listFires = true } else { everyPose = true }
                 index += 1
                 continue
             }
@@ -114,7 +117,7 @@ enum Eval {
                     default: poses[pose] = .either
                     }
                 }
-                judge.poses = poses
+                judge.poses = everyPose ? Dictionary(uniqueKeysWithValues: Pose.allCases.map { ($0, Hands.either) }) : poses
                 judge.gesture.holdTime = object["hold"] as? Double ?? 0.5
             case "reset": judge.gesture.reset()
             case "fire": if let pose = pose(object["pose"]) { live.append(Fire(t: t, pose: pose, left: object["left"] as? Bool)) }
