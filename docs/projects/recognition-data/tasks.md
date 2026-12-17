@@ -27,7 +27,7 @@ The eval build exists and is described in `AGENTS.md` (Build and verify) and `RE
 ## Current Work
 
 - [x] Eval build on the Mac mini (the everyday Mac), recording to `/Volumes/DobbyData/Mudra/eval` on the 8 TB disk (2026-12-17). The MacBook is back on the normal app.
-- [ ] Adi: a thumbs sample session on the Mac mini (Eval menu), and marks through the day: F16 for "should have fired", F17 for "should not have", from any app (added 2026-12-17; the keys themselves not yet seen working, only the menu marks).
+- [ ] Adi: a thumbs sample session on the Mac mini (Eval menu), and marks through the day: F16 for "should have fired", F17 for "should not have", from any app (added 2026-12-17; both keys seen working on the Mac mini at 11:16, and those two test marks renamed `test` in the file).
 - [ ] The first two marks (2026-12-17, 11:06 and 11:08) are both "wrong" after a peace sign fired for the left hand, 7 and 5 seconds earlier, each from about 20 frames read as peace. Look at those clips first.
 - [ ] Adi to decide: the 8 TB volume is not encrypted, and the clips show a face and a room. APFS can encrypt it in place; it needs a passphrase kept somewhere.
 - [ ] Measure the eval build's power with `powermetrics` while watching, video on and off, and check one real clip by eye. `powermetrics` needs Adi's password. Rough stand-in from `ps` on the Mac mini, a hand in view much of the time: 12% of a core filming analysed frames only, 17.5% filming every frame.

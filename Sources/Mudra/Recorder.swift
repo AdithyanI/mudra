@@ -48,7 +48,8 @@ struct FrameLine: Codable {
 /// - `fire`: `pose`, `left`. `outcome`: what became of a fire, as `what`: "ran", "failed", "practice", "session",
 ///   "editing" (a field in Settings had the keyboard) or "unset" (nothing set for that hand). Never what it runs.
 /// - `mark`: `what` ("missed" or "wrong"), `by` ("key": F16 and F17, pressed at the moment; or "menu", some
-///   seconds after it), with `fire`, the newest fire before it.
+///   seconds after it), with `fire`, the newest fire before it. A mark made only to try the keys is renamed
+///   `test` by hand afterwards, in place, and counts for nothing.
 ///   `session` and `cue`: a sample session and what it asked for (`pose`, `left`, `count`, `seconds`, `text`).
 /// - `clip`: a video `file` beside the .jsonl, kept; `t` is its first frame's time, so a frame at `t` is at
 ///   `t` minus the clip's `t` in it. The line is written when the clip is known to be kept, which can be after
