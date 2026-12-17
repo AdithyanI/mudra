@@ -54,7 +54,10 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var watchdog: DispatchSourceTimer?
 
     /// Seconds between analysed frames: slow while no hand is in view.
-    private let idleInterval = 0.25
+    /// A quarter of a second in the released app. With the faster frame rate on trial it is a tenth: measured on
+    /// 2026-12-17, one sign in six began with a hand arriving during the slow pace, and waited up to that long
+    /// to be seen at all.
+    private let idleInterval = CameraWatcher.wantedRate > 15 ? 0.1 : 0.25
     /// Three quarters of the camera's frame time, so every frame is read while a hand is up.
     private let activeInterval = 0.75 / CameraWatcher.wantedRate
 
