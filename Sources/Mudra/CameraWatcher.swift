@@ -55,8 +55,8 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     /// Seconds between analysed frames: slow while no hand is in view.
     private let idleInterval = 0.25
-    /// Below the camera's 15 frames a second, so every frame is read while a hand is up.
-    private let activeInterval = 0.05
+    /// Three quarters of the camera's frame time, so every frame is read while a hand is up.
+    private let activeInterval = 0.75 / CameraWatcher.wantedRate
 
     override init() {
         super.init()
@@ -196,8 +196,13 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// Frames of about 960×540: enough detail for a hand across a room, and measured on an M4
     /// to cost no more CPU than 640×480, since Vision scales every frame down itself.
     private static let wantedPixels = 960.0 * 540
-    /// About 15 frames a second: a hold is only a few frames long, and faster costs power.
-    private static let wantedRate = 15.0
+    /// About 15 frames a second: a hold is only a few frames long, and faster costs power. On trial since
+    /// 2026-12-17: `defaults write io.adithyan.mudra frameRate -int 30` asks the camera for 30, for a sign to
+    /// register sooner; read once, at launch. What it costs is in docs/projects/recognition-data/tasks.md.
+    private static let wantedRate: Double = {
+        let asked = UserDefaults.standard.double(forKey: "frameRate")
+        return asked >= 10 && asked <= 60 ? asked : 15
+    }()
 
     /// Puts the camera in a small mode of its own shape, which shows its whole width, at about 15 frames a second.
     /// A mode of another shape is a crop: 640×480 on a 16:9 webcam loses an eighth of the picture at each side.
