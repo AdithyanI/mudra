@@ -15,57 +15,63 @@ Out of scope for now: training or shipping any model (Adi, 2026-12-17: "we do no
 
 ## Done When
 
-- [ ] The eval build records on the Mac that is used all day, to its external disk, with nothing deleted and the frames before a missed gesture kept.
-- [ ] The recording format is written down and stable enough for a separate annotation and cleanup job to read without the app.
+- [x] The eval build records on the Mac that is used all day, to its external disk, with nothing deleted and the frames before a missed gesture kept. (2026-12-17)
+- [x] The recording format is written down and stable enough for a separate annotation and cleanup job to read without the app. (Format 3, at the top of `Sources/Mudra/Recorder.swift`.)
 - [ ] A baseline score exists from sample sessions and everyday marks, with each miss explained (no hand found, hand found but the rule said no, wrong hand, or the hold rule).
 - [ ] Changes to the rules raise that score on every kept recording, hold up with the real gesture in front of the camera, and are ready to ship when Adi asks for a release.
 
 ## Where things stand
 
-The eval build exists and is described in `AGENTS.md` (Build and verify) and `README.md` (The eval build). In short: `scripts/install-app.sh --eval` builds Mudra with `EVAL`, which adds a recorder (`Sources/Mudra/Recorder.swift`), an Eval menu with guided sample sessions and should/should-not-have-fired marks, and an Eval section in Settings (recording on by default, clips on or off, a size cap, the folder). `scripts/eval.sh` replays recordings through the current rules (`Judge` in `Sources/Mudra/Gesture.swift`, shared with the live path) and scores them. The normal and released app contain none of it.
+Paused on 2026-12-17 at Adi's word; he comes back to it later. Collection runs by itself meanwhile.
+
+- The eval build (`scripts/install-app.sh --eval`; see `AGENTS.md`, Build and verify, and `README.md`, The eval build) runs on the Mac mini and records everything the camera sees while Mudra is watching: hand points and the rules' verdict for every analysed frame, fires and what became of them, marks, and all video, in a folder for each day on the 8 TB disk. The MacBook runs the normal app.
+- The hold rule was changed from the first hour of data: a different sign fires straight after the first, and a gap breaks a hold. It is on `main` and in the Mac mini's eval build, not in a release.
+- Thumbs are measured but not changed: there are no labels yet to say which fist-like moments were attempts.
+- No sample session has been run, so `scripts/eval.sh` has no `SCORE` to compare yet; it only says whether a replay fires what fired live.
+- On `main` and not yet released (0.5.18 is the published version): the hold rule above, and the fire sound, now one short tap (Adi chose it by ear on 2026-12-17). Both belong in the next version's `CHANGELOG.md` section.
 
 ## Current Work
 
-- [x] Eval build on the Mac mini (the everyday Mac), recording to a folder on the 8 TB disk, set in its Settings (2026-12-17). The MacBook is back on the normal app.
-- [ ] Adi: a thumbs sample session on the Mac mini (Eval menu), and marks through the day: F16 for "should have fired", F17 for "should not have", from any app (added 2026-12-17; both keys seen working on the Mac mini at 11:16, and those two test marks renamed `test` in the file).
-- [ ] The first two marks (2026-12-17, 11:06 and 11:08) are both "wrong" after a peace sign fired for the left hand, 7 and 5 seconds earlier, each from about 20 frames read as peace. Look at those clips first.
-- [ ] Adi to decide: encrypting the recordings volume.
-- [ ] Measure the eval build's power with `powermetrics` while watching, video on and off, and check one real clip by eye. `powermetrics` needs Adi's password. Rough stand-in from `ps` on the Mac mini, a hand in view much of the time: 12% of a core filming analysed frames only, 17.5% filming every frame.
-- [ ] Look into the camera's delay: frames reach the app a median 103 ms after the StreamCam took them (`t` minus `c`), more than Vision's 13 ms and half the 0.2 s hold. It is part of why a gesture does not feel instant.
-- [ ] Adi to feel on the Mac mini: a different sign now fires straight after the first without lowering the hand (hold rule changed 2026-12-17, see Evidence). The same sign twice still needs the hand to drop.
-- [ ] Thumbs, from the first day's numbers: of 88 fist-like stretches that fired nothing, 51 failed the thumb's clearance (and by a lot: the tip a median 0.19 palm below the highest joint, usually the index's middle joint), 15 had the thumb nearer horizontal, 14 had thumb joints Vision was unsure of. Thumbs down was never read once. No label says which of those were attempts, so nothing is changed yet: a thumbs sample session is what decides it.
-- [ ] Open, from the same replay: a hold of 0.2 s takes five frames, not four, because four frames at 15 a second span 0.198 s. Letting four count fires 66 ms sooner and brought back two thumbs up, but also a peace sign read for four frames while a hand closed from a palm to a fist. Needs labels before it is changed.
+Start here when this is picked up again.
+
+**Waiting on Adi**
+- [ ] A thumbs sample session on the Mac mini (Eval menu, 3 minutes). It is the one thing that unblocks thumbs and gives the first `SCORE`.
+- [ ] Marks through the day: F16 for "should have fired", F17 for "should not have", from any app. Both keys were seen working on the Mac mini on 2026-12-17.
+- [ ] How the new hold rule feels: one sign straight after another without lowering the hand. The same sign twice still needs the hand to drop.
+- [ ] Decide: may frames leave the Mac to be labelled by a model (Claude or Gemini)? The rule in `AGENTS.md` and below says recordings are never copied off the Mac. Either Adi words an exception, or labelling stays to numbers and to what runs on the Mac.
+- [ ] Decide: encrypting the recordings volume.
+- [ ] His password once, for `powermetrics`: the eval build's power while watching, video on and off, is unmeasured. What is known without it: recording costs about 2.5% of a core, the StreamCam's own camera and decoder processes about 7%.
+
+**Next for the agent, in this order**
+- [ ] After the sample session: baseline with `scripts/eval.sh`, then explain each miss with `--frames`.
+- [ ] Thumbs. The first day's numbers: of 88 fist-like stretches that fired nothing, 51 failed the thumb's clearance (and by a lot: the tip a median 0.19 palm below the highest joint, usually the index's middle joint, so lowering the 0.25 rescues little), 15 had the thumb nearer horizontal, 14 had thumb joints Vision was unsure of, 5 were the hand Vision named wrongly for a left-only gesture. Thumbs down was never read once.
+- [ ] The two fires marked wrong on 2026-12-17 (11:06 and 11:08): both a peace sign on the left hand, both with the keyboard or mouse touched less than a second before, in one the little finger counted as curled only by the looser of the two tests. Two cases: wait for more marks, then look at whether a hand that was just typing should count.
+- [ ] A hold of 0.2 s takes five frames, not four, because four frames at 15 a second span 0.198 s. Letting four count fires 66 ms sooner and brought back two thumbs up in the replay, but also a peace sign read for four frames while a hand closed from a palm to a fist. Needs labels before it is changed.
+- [ ] The camera's delay: frames reach the app a median 103 ms after the StreamCam took them (`t` minus `c`), against 13 ms for Vision and a 0.2 s hold. Part of why a gesture does not feel instant, and not something a model fixes.
+- [ ] A daily cleanup of the store, once Adi says how (see Annotation and cleanup).
 
 ## Remaining Work
 
-**Recorder, for long-term storage**
-- Done 2026-12-17: no size cap; every camera frame filmed and every clip kept (both can be switched off in its Settings); 6 Mbit/s with a key frame a second; format 3, described at the top of `Recorder.swift`, with the build's commit, macOS, Mac and Vision revision on each file's first line; per frame the capture time, Vision's time, seconds since keyboard or mouse, Vision's confidence in the hand and the rules' own verdict; what became of each fire; a mark names the fire before it.
-- Left out on purpose, from the three reviews of 2026-12-17:
+**Recorder: done, and what was left out on purpose**
+- Done 2026-12-17: no size cap; every camera frame filmed and every clip kept (both can be switched off in its Settings); HEVC at 6 Mbit/s in one-minute clips with a key frame a second, in a folder for each day; format 3 with the build's commit, macOS, Mac and Vision revision on each file's first line; per frame the capture time, Vision's time, seconds since keyboard or mouse, Vision's confidence in the hand and the rules' own verdict; what became of each fire; a mark names the fire before it; `state`, `screen` and `record` lines say why there is or is not video.
+- Left out, from the reviews of 2026-12-17:
   - A larger camera mode or more than two hands: they would change what the app itself sees, and the eval build has to see what the released app sees.
   - Body pose, to tie a hand to a person and check left and right: a second Vision request on every frame. Measure power first.
   - Marks by pose and hand from the menu, and sample-session cues for gestures that do not exist yet: worth doing when the first labels turn out too thin.
-  - The recorder is called synchronously from the camera queue, so a stalling disk would stall recognition too. Not seen; the encoder dropped no frame in 145 clips.
-  - `t` stops while the Mac sleeps (clip lines carry a true `wall`); the frames of a file changed mid-clip when the folder is changed are not followed.
-
-- From the second round of reviews, 2026-12-17: clips are a minute long and HEVC, in a folder for each day; the recorder checks free space in a way that works off APFS too, retries a failed open once a minute, mends a torn last line, waits for closing clips at quit, repeats `state` and `screen` after a gap and writes a `record` line when recording is switched. Not done: the recorder still runs in step with the camera queue, and the StreamCam's own cost (about 7% of a core in the camera and decoder processes, more than recording's 2.5%) is not looked into.
+  - The recorder runs in step with the camera queue, so a disk that hangs (not one that goes away, which is handled) would stall recognition too. Not seen.
+  - `t` stops while the Mac sleeps; clip lines carry a true `wall`.
+  - None of the disk-failure paths has been tried with a real unplugged disk.
 
 **Annotation and cleanup, separate from the app**
-- To decide before any labelling by a model outside the Mac (Claude or Gemini): it would mean frames leaving the Mac, which the rule below and `AGENTS.md` forbid as they stand. Either the rule gets an exception Adi words, or labelling is done by something that runs on the Mac.
-- Claude is to be the annotator and cleaner (Adi, 2026-12-17); how and how often is decided later. What it will have beyond the pictures: `state` lines (watching, resting, paused), `screen` asleep and awake, and per frame the hands found and the seconds since keyboard or mouse. Whether a person is in an otherwise handless clip can be worked out later from the video itself, on the Mac mini, so nothing is stored for it.
-- The cleaner never edits a recording. Its labels and what it removed go in files of its own beside them; the one exception so far is a test mark renamed `test` in place.
-- Adi runs a scheduled cleanup job over the recordings, starting with the moments around fires and marks. A vision model (Gemini) can label clips: which gesture, which hand, or none. That job reads the store; it does not live in Mudra.
+- Claude is to be the annotator and cleaner (Adi, 2026-12-17); how and how often is decided later, and it waits on the decision above about frames leaving the Mac.
+- What a cleaner has beyond the pictures: `state` lines (watching, resting, paused), `screen` asleep and awake, and per frame the hands found and the seconds since keyboard or mouse. Whether a person is in an otherwise handless clip can be worked out later from the video itself, on the Mac mini, so nothing is stored for it. Mudra rests the camera after 30 minutes with nobody there, so an absence adds at most that much empty video.
+- The cleaner never edits a recording. Its labels and its list of what to remove go in files of its own beside them, and removing is a separate step Adi can check. The one exception so far is a test mark renamed `test` in place.
 - Labels in order of worth: marks and sample-session cues (ground truth), then model labels, then the rules' own fires (only the current rules' guess).
-
-**Tuning, once there is data**
-- Baseline with `scripts/eval.sh`, then explain each miss with `--frames` and the clip's stills.
-- Hypotheses to check first, in `Sources/Mudra/Gesture.swift`:
-  - The hold rule re-arms only after the hand leaves view for 0.6 s or shows no enabled pose for 1.5 s. That fits both the missed repeat and the missed sign after an open palm.
-  - Thumbs need all four fingers read as curled, the thumb nearer vertical than horizontal, longer than 0.35 palm lengths and 0.25 clear of every other joint: strict for a loose fist or a tilted thumb.
-  - A gesture set for one hand fails when Vision names the hand wrongly, which may happen more often with a fist than an open hand.
+- Disk: about 2.4 GB for each hour the camera is on. At ten hours a day the 7.2 TiB free lasts about a year; around the clock, about four and a half months.
 
 **Later, not now**
-- A small classifier on Vision's hand points in place of the hand-written thresholds (Create ML's hand pose classification), trained on the labelled store.
-- Later still, a small model from the image straight to gesture and hand. It needs far more data; its gain is accuracy and fit, not speed, since Vision is most of today's cost.
+- A small classifier on Vision's hand points over the last half second, in place of the hand-written thresholds and the hold timer, trained on the labelled store. Its gain is firing on arrival without firing in passing.
+- Later still, a small model from the image straight to gesture and hand, for hands Vision does not find. It needs far more data.
 - Which gestures to keep, decided from the data.
 
 ## Decisions and Context
