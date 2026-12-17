@@ -2,7 +2,7 @@
 import CoreGraphics
 import Foundation
 
-/// Eval build only: `Mudra --eval [--frames from to] [files or folders]` replays recordings through the
+/// Eval build only: `Mudra --eval [--frames from to] [--fires] [files or folders]` replays recordings through the
 /// rules as they are in this build and says what fired against what was asked for.
 enum Eval {
     struct Fire {
@@ -25,11 +25,19 @@ enum Eval {
         var missed: [String] = []
     }
 
+    /// `--fires`: print every fire of the replay, to compare one set of rules with another.
+    private static var listFires = false
+
     static func run(_ arguments: [String]) {
         var paths: [String] = []
         var window: ClosedRange<Double>?
         var index = 0
         while index < arguments.count {
+            if arguments[index] == "--fires" {
+                listFires = true
+                index += 1
+                continue
+            }
             if arguments[index] == "--frames", index + 2 < arguments.count, let from = Double(arguments[index + 1]), let to = Double(arguments[index + 2]), from <= to {
                 window = from...to
                 index += 3
@@ -123,6 +131,7 @@ enum Eval {
         print("  fired live \(live.count), fires now \(fires.count)\(same ? " (the same ones)" : " (different: the rules have changed since, or the replay is off)")")
 
         func name(_ fire: Fire) -> String { "\(fire.pose.rawValue) \(fire.left == true ? "left" : fire.left == false ? "right" : "?") at \(String(format: "%.2f", fire.t))" }
+        if listFires { for fire in fires { print("    FIRE \(name(fire))") } }
         if !same {
             func missing(_ fire: Fire, from others: [Fire]) -> Bool { !others.contains { $0.pose == fire.pose && abs($0.t - fire.t) < 0.5 } }
             for fire in live where missing(fire, from: fires) { print("    no longer fires: \(name(fire))") }

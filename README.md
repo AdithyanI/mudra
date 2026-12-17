@@ -25,7 +25,7 @@ It was built for hands-free dictation: raise an open palm to start recording, ma
 | Gesture | How |
 |---|---|
 | ✋ Open Palm | All five fingers up and spread, palm to the camera |
-| ✌️ Peace Sign | Index and middle finger up in a V, the others folded |
+| ✌️ Peace Sign | Index and middle finger up in a V, the others folded, palm to the camera |
 | 👍 Thumbs Up | A fist with the thumb pointing straight up |
 | 🤘 Horns | Index and little finger up, the middle two folded |
 | 👎 Thumbs Down | A fist with the thumb pointing straight down |

@@ -31,7 +31,7 @@ enum Pose: String, CaseIterable, Identifiable {
         switch self {
         case .openPalm: return "All five fingers up and spread, palm to the camera"
         case .thumbsUp: return "A fist with the thumb pointing straight up"
-        case .peace: return "Index and middle finger up in a V, the others folded"
+        case .peace: return "Index and middle finger up in a V, the others folded, palm to the camera"
         case .horns: return "Index and little finger up, the middle two folded"
         case .thumbsDown: return "A fist with the thumb pointing straight down"
         }
@@ -95,6 +95,14 @@ enum HandReader {
     private static let curledLength: CGFloat = 0.5
     /// Thumbs up and down: how far the thumb tip must clear the rest of the hand.
     private static let thumbClearance: CGFloat = 0.25
+    /// Open palm and peace sign: how squarely the palm must face the camera, as the knuckles' spread about the
+    /// wrist over the palm's length squared. Measured on 2026-12-17 over a day's 209 fires: a hand held up to
+    /// the camera gave 0.47 to 0.9 on its palm side; the fires marked wrong were a left hand at the keyboard,
+    /// seen edge on (under 0.2) or from the back.
+    private static let minFacing: CGFloat = 0.3
+    /// A raised finger longer than this is a hand lying flat and pointing at the camera, its palm foreshortened.
+    /// The same day: raised fingers ran 0.55 to 1.1 palms in a hand held up, and up to 1.8 in one at the keyboard.
+    private static let maxFinger: CGFloat = 1.2
     /// Thumbs up and down: shortest thumb from its middle joint to its tip.
     private static let thumbLength: CGFloat = 0.35
 
@@ -117,7 +125,7 @@ enum HandReader {
         let states: [Finger] = fingers.map { finger in
             guard let tip = point(finger.tip), let pip = point(finger.pip), let mcp = point(finger.mcp) else { return .unclear }
             let straight = distance(wrist, tip) > distance(wrist, pip) * 1.15 && distance(mcp, tip) > palm * finger.minLength
-            if straight { return tip.y > mcp.y ? .up(tip) : .unclear }
+            if straight { return tip.y > mcp.y && distance(mcp, tip) <= palm * maxFinger ? .up(tip) : .unclear }
             if distance(mcp, tip) < palm * curledLength || distance(wrist, tip) < distance(wrist, pip) { return .curled }
             return .unclear
         }
@@ -138,7 +146,8 @@ enum HandReader {
         // Measured on 2026-12-14 with an open hand shown both ways round: a right hand's palm
         // gives a positive turn and its back a negative one, a left hand the reverse, and Vision
         // names the hand correctly either way. When it cannot name the hand, the side is not judged.
-        let palmToCamera = isLeft.map { $0 == (turn < 0) } ?? true
+        let facing = turn / (palm * palm)
+        let palmToCamera = isLeft.map { ($0 ? -facing : facing) >= minFacing } ?? (abs(facing) >= minFacing)
 
         func classify() -> Pose? {
             if let index = up(0), let middle = up(1), let ring = up(2), let little = up(3) {
@@ -149,7 +158,9 @@ enum HandReader {
                 return distance(thumb, indexKnuckle) > palm * minThumb && palmToCamera ? .openPalm : nil
             }
             if let index = up(0), let middle = up(1), curled(2), curled(3) {
-                return distance(index, middle) >= palm * minSpread ? .peace : nil
+                // Palm side only, as for the open palm: two fingers out with the back of the hand to the
+                // camera is a hand on the keyboard or the mouse.
+                return distance(index, middle) >= palm * minSpread && palmToCamera ? .peace : nil
             }
             if up(0) != nil, up(3) != nil, curled(1), curled(2) {
                 return .horns
