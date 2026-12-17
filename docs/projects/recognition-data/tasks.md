@@ -26,7 +26,9 @@ The eval build exists and is described in `AGENTS.md` (Build and verify) and `RE
 
 ## Current Work
 
-- [ ] Install the eval build on the everyday Mac (`git pull && scripts/install-app.sh --eval`), point its folder at the external disk (8 TB; an encrypted volume, since the clips show a face and a room), and record a first thumbs sample session.
+- [x] Eval build on the Mac mini (the everyday Mac), recording to `/Volumes/DobbyData/Mudra/eval` on the 8 TB disk (2026-12-17). The MacBook is back on the normal app.
+- [ ] Adi: a thumbs sample session on the Mac mini (Eval menu), and marks through the day.
+- [ ] Adi to decide: the 8 TB volume is not encrypted, and the clips show a face and a room. APFS can encrypt it in place; it needs a passphrase kept somewhere.
 - [ ] Measure the eval build's power with `powermetrics` while watching, video on and off (it now encodes every analysed frame, four a second with no hand in view), and check one real kept clip by eye. `powermetrics` needs Adi's password.
 - [ ] From the first thumbs session: the two things Adi notices most (2026-12-17) are thumbs, and a second sign straight after the first being slow.
 
@@ -64,3 +66,4 @@ The eval build exists and is described in `AGENTS.md` (Build and verify) and `RE
 
 - 2026-12-16: eval build on `main`, installed on the MacBook as 0.5.18-eval and signed with the Developer ID. The normal build was searched and holds none of the recorder's strings; `scripts/check-full.sh` passed; `scripts/eval.sh` ran over two recordings with no frames yet, as watching was paused on that Mac. Recording with a real hand is still unproven.
 - 2026-12-17: recorder rewritten for long-term storage. Driven with 150 s of made-up frames (a hand at 50 s, a mark at 100 s): the eight ten-second clips within thirty seconds before each were kept with their `clip` lines and the other seven deleted; 600 frame lines; clips play as 960×540 H.264. Installed on the MacBook, where watching is paused, so still no real frames.
+- 2026-12-17: on the Mac mini with real hands (Logitech StreamCam, 960×540): frame lines, fires and ten-second clips at 6 Mbit/s arrive on the 8 TB disk, and the replay over 1,485 frames gives the same eight fires as live. The replay had been skipping frame lines whose keys did not start with `k` (two in three); fixed, and the recorder now writes its keys sorted. Not yet seen live: a clip with no hand being deleted. Power still unmeasured.

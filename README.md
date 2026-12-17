@@ -88,7 +88,16 @@ The app is under three thousand lines of Swift in `Sources/Mudra`. A new gesture
 
 ### The eval build
 
-To tune recognition against real hands, `scripts/install-app.sh --eval` builds and installs an eval version of Mudra. It is the same app plus a recorder, compiled in only with that flag, and it is never released. It saves to a folder on the Mac (chosen in Settings, `~/Library/Application Support/Mudra/eval` unless changed): the hand points Vision found in each analysed frame, what fired, and video of the same frames around every hand, fire and mark, from thirty seconds before (video has its own switch; nothing kept is deleted, so it wants a disk with room). Recording is on by default in that build; it sends nothing anywhere, and it switches off the update check so an update cannot replace it with the normal app. Its Eval menu runs guided sample sessions (it asks for each gesture in turn) and lets you mark a gesture that should or should not have fired. `scripts/eval.sh` replays the recordings through the current rules and scores them. `scripts/install-app.sh` without the flag puts the normal app back.
+Recognition is tuned against recordings of real hands, not by feel. `scripts/install-app.sh --eval` builds and installs an eval version of Mudra for that: the same app plus a recorder. The recorder is compiled in only with that flag, the eval build is never released, and the download cannot record. `scripts/install-app.sh` without the flag puts the normal app back.
+
+What the eval build saves, to a folder on the Mac and nowhere else:
+
+- For every frame it analyses, the hand points Vision found, and every gesture that fired, in one `.jsonl` file per launch.
+- Video of the same frames, in ten-second clips, around every hand, fire and mark, from thirty seconds before. Video with none of those in it is deleted; nothing that was kept is ever removed, so it wants a disk with room.
+
+Its section in Settings has the switches for recording and for video, and the folder (`~/Library/Application Support/Mudra/eval` unless changed). Recording is on by default in that build. It sends nothing anywhere, and it switches off the update check so that an update cannot replace it with the normal app.
+
+Its Eval menu runs guided sample sessions, which ask for each gesture in turn, and lets you mark a gesture that should have fired or should not have. `scripts/eval.sh` replays the recordings through the rules as they are now and scores what fires against what was asked for and marked. The file format is described at the top of `Sources/Mudra/Recorder.swift`.
 
 [AGENTS.md](AGENTS.md) is the map for coding agents, and reads well for people too: which file owns what, how to build and check, how to look at the windows without a screen, and the rules the app keeps (Apple frameworks only, nothing leaves the Mac, every release must stay updatable).
 

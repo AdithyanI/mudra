@@ -74,8 +74,8 @@ enum Eval {
 
         for line in text.split(separator: "\n") {
             let data = Data(line.utf8)
-            // Frames are nearly every line, so try them first.
-            if line.hasPrefix("{\"k\":\"f\""), let frame = try? decoder.decode(FrameLine.self, from: data) {
+            // Frames are nearly every line, so try them first. Their keys come in no fixed order.
+            if line.contains("\"k\":\"f\""), let frame = try? decoder.decode(FrameLine.self, from: data) {
                 frames += 1
                 if frame.n > 0 { withHand += 1 }
                 let seen = judge.frame(frame.hands, count: frame.n, aspect: CGFloat(frame.w) / CGFloat(max(frame.h, 1)), at: frame.t)

@@ -90,6 +90,7 @@ final class Recorder {
     private var lastFailure = Date.distantPast
 
     private init() {
+        encoder.outputFormatting = .sortedKeys
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let host = ProcessInfo.processInfo.hostName.split(separator: ".").first.map(String.init) ?? "mac"
