@@ -498,20 +498,20 @@ final class SampleSession {
         for _ in 0..<rounds {
             for pose in poses {
                 for left in [false, true] {
-                    cues.append(Cue(text: "\(pose.emoji)  \(pose.name), \(left ? "LEFT" : "RIGHT") hand: raise it, hold, then lower it", pose: pose, left: left, count: 1, seconds: 4))
+                    cues.append(Cue(text: "\(pose.name), \(left ? "LEFT" : "RIGHT") hand: raise it, hold, then lower it", pose: pose, left: left, count: 1, seconds: 4))
                 }
             }
         }
         for _ in 0..<2 {
             for pose in poses {
                 for left in [false, true] {
-                    cues.append(Cue(text: "\(pose.emoji)  \(pose.name), \(left ? "LEFT" : "RIGHT") hand, TWICE: show it, lower it briefly, show it again", pose: pose, left: left, count: 2, seconds: 7))
+                    cues.append(Cue(text: "\(pose.name), \(left ? "LEFT" : "RIGHT") hand, TWICE: show it, lower it briefly, show it again", pose: pose, left: left, count: 2, seconds: 7))
                 }
             }
         }
         // One sign straight after another, as in daily use: both should fire.
         for (first, second) in [(Pose.openPalm, Pose.thumbsUp), (.openPalm, .thumbsDown), (.openPalm, .peace), (.thumbsUp, .thumbsDown)] where poses.contains(first) && poses.contains(second) {
-            cues.append(Cue(text: "\(first.emoji) then \(second.emoji), right hand: \(first.name), then straight on to \(second.name)", pose: nil, left: false, count: 2, seconds: 7))
+            cues.append(Cue(text: "Right hand: \(first.name), then straight on to \(second.name)", pose: nil, left: false, count: 2, seconds: 7))
         }
         cues.append(Cue(text: "No gestures for 25 seconds: move as you do all day. Drink, scratch, stretch, point at the screen", pose: nil, left: nil, count: 0, seconds: 25))
         return cues
@@ -550,7 +550,7 @@ final class SampleSession {
             "index": index, "pose": cue.pose?.rawValue ?? NSNull(), "left": cue.left.map { $0 as Any } ?? NSNull(),
             "count": cue.count, "seconds": cue.seconds + rest, "text": cue.text,
         ])
-        hud.show(current, linger: cue.seconds)
+        hud.show(current, sign: cue.pose, linger: cue.seconds)
         DispatchQueue.main.asyncAfter(deadline: .now() + cue.seconds) {
             guard self.running, this == self.run else { return }
             self.current = "Hand down"

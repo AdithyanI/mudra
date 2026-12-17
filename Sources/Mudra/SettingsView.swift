@@ -429,7 +429,7 @@ private struct WelcomeView: View {
             VStack(spacing: 0) {
                 ForEach(LiveStatus.tour) { pose in
                     HStack(spacing: 12) {
-                        Text(pose.emoji).font(.system(size: 30)).frame(width: 38).accessibilityHidden(true)
+                        Image(nsImage: PoseGlyph.image(pose, size: 36)).frame(width: 38).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(pose.name).font(.headline)
                             Text(pose.howTo).font(.subheadline).foregroundStyle(.secondary)
@@ -574,7 +574,7 @@ private struct GestureRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 // A fixed column, so the lines below can start exactly under the name.
-                Text(pose.emoji).font(.system(size: 30)).frame(width: 38).accessibilityHidden(true)
+                Image(nsImage: PoseGlyph.image(pose, size: 36)).frame(width: 38).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pose.name).font(.headline)
                     Text(pose.howTo)
@@ -608,7 +608,7 @@ private struct GestureRow: View {
                     // "Do Nothing" is only offered per hand; one action for both has the switch instead.
                     if !perHand, setting.action.kind == .nothing { setting.action.kind = .url }
                 }
-                // Under the name, so the emoji column reads as a list of gestures.
+                // Under the name, so the picture column reads as a list of gestures.
                 .padding(.leading, 50)
             }
         }

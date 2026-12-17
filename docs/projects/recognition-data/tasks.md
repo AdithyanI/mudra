@@ -29,7 +29,7 @@ Paused on 2026-12-17 at Adi's word; he comes back to it later. Collection runs b
 - Thumbs are measured but not changed: there are no labels yet to say which fist-like moments were attempts.
 - The open palm and the peace sign now need the palm facing the camera squarely (2026-12-17, from the first day's marks; see Evidence). On `main` and in the Mac mini's eval build, not in a release.
 - No sample session has been run, so `scripts/eval.sh` has no `SCORE` to compare yet; it only says whether a replay fires what fired live.
-- On `main` and not yet released (0.5.18 is the published version): the hold rule above, the facing rule for the open palm and the peace sign, and the fire sound, now one short tap (Adi chose it by ear on 2026-12-17). All belong in the next version's `CHANGELOG.md` section.
+- On `main` and not yet released (0.5.18 is the published version): the hold rule above, the facing rule for the open palm and the peace sign, the little finger sign, horns needing the palm side, the signs' own pictures in place of emoji (`PoseGlyph`; the two screenshots in `docs/images` still show emoji and want retaking before a release), and the fire sound, now one short tap (Adi chose it by ear on 2026-12-17). All belong in the next version's `CHANGELOG.md` section.
 
 ## Current Work
 

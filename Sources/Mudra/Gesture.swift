@@ -18,17 +18,6 @@ enum Pose: String, CaseIterable, Identifiable {
         }
     }
 
-    var emoji: String {
-        switch self {
-        case .openPalm: return "✋"
-        case .thumbsUp: return "👍"
-        case .peace: return "✌️"
-        case .horns: return "🤘"
-        case .thumbsDown: return "👎"
-        case .littleFinger: return "🤙"
-        }
-    }
-
     var howTo: String {
         switch self {
         case .openPalm: return "All five fingers up and spread, palm to the camera"

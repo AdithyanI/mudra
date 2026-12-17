@@ -4,7 +4,7 @@ A macOS menu bar app that watches the camera for hand gestures and turns them in
 
 ## Routing
 
-- Poses, their thresholds and the hold rule: `Sources/Mudra/Gesture.swift`. Camera and frame pacing: `Sources/Mudra/CameraWatcher.swift`. Saved settings and their defaults: `Sources/Mudra/Settings.swift`. How an action is carried out: `Sources/Mudra/Action.swift`. Settings window: `Sources/Mudra/SettingsView.swift`. Menu and wiring: `Sources/Mudra/AppDelegate.swift`. Update check, install and the move out of the disk image: `Sources/Mudra/Updater.swift`. The eval build's recorder and sample sessions: `Sources/Mudra/Recorder.swift`; its replay: `Sources/Mudra/Eval.swift`.
+- Poses, their thresholds and the hold rule: `Sources/Mudra/Gesture.swift`. Camera and frame pacing: `Sources/Mudra/CameraWatcher.swift`. Saved settings and their defaults: `Sources/Mudra/Settings.swift`. How an action is carried out: `Sources/Mudra/Action.swift`. Settings window: `Sources/Mudra/SettingsView.swift`. The picture of each sign, drawn in code and used wherever a sign is shown: `Sources/Mudra/PoseGlyph.swift`. Menu and wiring: `Sources/Mudra/AppDelegate.swift`. Update check, install and the move out of the disk image: `Sources/Mudra/Updater.swift`. The eval build's recorder and sample sessions: `Sources/Mudra/Recorder.swift`; its replay: `Sources/Mudra/Eval.swift`.
 - Settings live in `~/Library/Application Support/Mudra/settings.json`, read at launch. Quit Mudra before editing it by hand; a file that does not parse is moved to `settings.broken.json`.
 
 ## Build and verify
@@ -33,4 +33,4 @@ A macOS menu bar app that watches the camera for hand gestures and turns them in
 - What a gesture is set to do is private: it is never logged in full, sent, or put in the feedback mail's details.
 - Apple's SF Symbols may be used inside the app but not in the app icon.
 - It runs all day, so power matters: measure with `powermetrics` before and after any change to frame rate or resolution.
-- A new pose is a case in `Pose`, a rule in `HandReader`, and a default in `Settings.defaultGestures`. Every pose ships switched off.
+- A new pose is a case in `Pose`, a rule in `HandReader`, its picture in `PoseGlyph`, and a default in `Settings.defaultGestures`. Every pose ships switched off. Signs are shown with Mudra's own pictures, not emoji: there is no emoji for some of them.

@@ -6,6 +6,8 @@ import QuartzCore
 final class HUD {
     private let panel: NSPanel
     private let label = NSTextField(labelWithString: "")
+    private let picture = NSImageView()
+    private static let pictureSize: CGFloat = 24
     private var showing = 0
 
     init() {
@@ -25,21 +27,31 @@ final class HUD {
         glass.layer?.masksToBounds = true
         label.font = .systemFont(ofSize: 15, weight: .semibold)
         label.textColor = .labelColor
-        label.translatesAutoresizingMaskIntoConstraints = false
-        glass.addSubview(label)
+        picture.contentTintColor = .labelColor
+        picture.setAccessibilityElement(false)
+        let row = NSStackView(views: [picture, label])
+        row.orientation = .horizontal
+        row.spacing = 8
+        row.alignment = .centerY
+        row.translatesAutoresizingMaskIntoConstraints = false
+        glass.addSubview(row)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: glass.leadingAnchor, constant: 18),
-            label.trailingAnchor.constraint(equalTo: glass.trailingAnchor, constant: -18),
-            label.centerYAnchor.constraint(equalTo: glass.centerYAnchor),
+            picture.widthAnchor.constraint(equalToConstant: Self.pictureSize),
+            picture.heightAnchor.constraint(equalToConstant: Self.pictureSize),
+            row.leadingAnchor.constraint(equalTo: glass.leadingAnchor, constant: 18),
+            row.trailingAnchor.constraint(equalTo: glass.trailingAnchor, constant: -18),
+            row.centerYAnchor.constraint(equalTo: glass.centerYAnchor),
         ])
         panel.contentView = glass
     }
 
-    /// Arrives quickly, dropping a few points into place, and leaves slowly.
-    func show(_ text: String, linger: Double = 1.3) {
+    /// Arrives quickly, dropping a few points into place, and leaves slowly. `sign` puts that sign's picture before the words.
+    func show(_ text: String, sign: Pose? = nil, linger: Double = 1.3) {
         guard let screen = NSScreen.main else { return }
         label.stringValue = text
-        let size = NSSize(width: label.intrinsicContentSize.width + 36, height: 40)
+        picture.image = sign.map { PoseGlyph.image($0, size: Self.pictureSize) }
+        picture.isHidden = sign == nil
+        let size = NSSize(width: label.intrinsicContentSize.width + 36 + (sign == nil ? 0 : Self.pictureSize + 8), height: 40)
         let area = screen.visibleFrame
         let rest = NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 14, width: size.width, height: size.height)
         let travel: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 10
@@ -48,7 +60,7 @@ final class HUD {
         let this = showing
         // The pill is sight only; say it for VoiceOver too.
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: text,
+            .announcement: sign.map { text.contains($0.name) ? text : "\($0.name): \(text)" } ?? text,
             .priority: NSAccessibilityPriorityLevel.medium.rawValue,
         ])
         panel.setFrame(rest.offsetBy(dx: 0, dy: travel), display: true)

@@ -449,7 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             seeing = "No hand in view"
         } else if let pose = sight.pose {
             let hand = sight.isLeft.map { $0 ? " · left hand" : " · right hand" } ?? ""
-            seeing = "Seeing \(pose.emoji) \(pose.name)\(hand)"
+            seeing = "Seeing \(pose.name)\(hand)"
         } else {
             seeing = "A hand, but no gesture Mudra knows"
         }
@@ -468,7 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Shown and heard, as a gesture is in daily use, but nothing runs.
             let which = hand.map { $0 ? " · left hand" : " · right hand" } ?? ""
             if settings.sound { Chime.play(Chime.fired) }
-            hud.show("✓ \(pose.emoji)\(which)     \(session.current)", linger: 3)
+            hud.show("✓\(which)     \(session.current)", sign: pose, linger: 3)
             return Recorder.shared.event("outcome", ["pose": pose.rawValue, "what": "session"])
         }
         // What became of a fire, never what it runs: a label for the recording.
@@ -482,10 +482,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let which = hand.map { $0 ? "left" : "right" }
             Log.write("practice: \(pose.rawValue) \(which ?? "unknown") hand")
             if live.welcome { live.tried.insert(pose) }
-            let name = "\(pose.emoji)  \(pose.name)" + (which.map { " · \($0) hand" } ?? "")
+            let name = pose.name + (which.map { " · \($0) hand" } ?? "")
             lastEvent = "Practice: \(name)"
             if settings.sound { Chime.play(Chime.fired) }
-            hud.show("Practice: \(name)")
+            hud.show("Practice: \(name)", sign: pose)
             outcome("practice")
             return refresh()
         }
@@ -515,7 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let confident = action.blocker == nil
         func confirm() {
             if settings.sound { Chime.play(Chime.fired) }
-            if settings.hud { hud.show("\(pose.emoji)  \(pose.name)\(side)") }
+            if settings.hud { hud.show("\(pose.name)\(side)", sign: pose) }
         }
         if confident { confirm() }
 
@@ -524,12 +524,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             outcome(problem == nil ? "ran" : "failed")
             if let problem {
                 Log.write("\(pose.rawValue) failed: \(problem)")
-                self.lastEvent = "\(pose.emoji) \(pose.name) at \(time): \(problem)"
+                self.lastEvent = "\(pose.name) at \(time): \(problem)"
                 if settings.sound { Chime.play(Chime.failed) }
                 // Long enough to read: it says what to do about it.
-                if settings.hud || test { self.hud.show("\(pose.emoji)  \(problem)", linger: 4) }
+                if settings.hud || test { self.hud.show(problem, sign: pose, linger: 4) }
             } else {
-                self.lastEvent = "Last: \(pose.emoji) \(pose.name) at \(time)"
+                self.lastEvent = "Last: \(pose.name) at \(time)"
                 if !confident { confirm() }
             }
             self.refresh()
