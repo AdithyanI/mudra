@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         live.onPracticeChange = { [weak self] in self?.apply() }
         #if EVAL
+        watchMarkKeys()
         session.onChange = { [weak self] in self?.apply() }
         #endif
         watcher.onTrigger = { [weak self] in self?.fire($0, hand: $1, test: false) }
@@ -283,8 +284,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let eval = NSMenu(title: "Eval")
         eval.autoenablesItems = false
         let marks = [
-            NSMenuItem(title: "That Should Have Fired", action: #selector(markMissed), keyEquivalent: ""),
-            NSMenuItem(title: "That Should Not Have Fired", action: #selector(markWrong), keyEquivalent: ""),
+            Self.markItem("That Should Have Fired", #selector(markMissed), NSF16FunctionKey),
+            Self.markItem("That Should Not Have Fired", #selector(markWrong), NSF17FunctionKey),
         ]
         let folder = NSMenuItem(title: "Show Recordings", action: #selector(showRecordings), keyEquivalent: "")
         for item in [recordItem, .separator(), marks[0], marks[1], .separator(), thumbsItem, allItem, .separator(), folder] {
@@ -587,14 +588,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         session.start(SampleSession.cues([.thumbsUp, .thumbsDown, .openPalm, .peace, .horns], rounds: 2), name: "all", hud: hud)
     }
 
-    @objc private func markMissed() {
-        Recorder.shared.event("mark", ["what": "missed"])
-        hud.show("Noted: that should have fired")
+    @objc private func markMissed() { mark("missed", by: "menu") }
+    @objc private func markWrong() { mark("wrong", by: "menu") }
+
+    /// `by` says how it was made: a key is pressed within a second of the moment, the menu takes several.
+    private func mark(_ what: String, by: String) {
+        Recorder.shared.event("mark", ["what": what, "by": by])
+        hud.show(what == "missed" ? "Noted: that should have fired" : "Noted: that should not have fired")
     }
 
-    @objc private func markWrong() {
-        Recorder.shared.event("mark", ["what": "wrong"])
-        hud.show("Noted: that should not have fired")
+    /// The menu shows the key beside the mark; `watchMarkKeys` is what hears it from other apps.
+    private static func markItem(_ title: String, _ action: Selector, _ key: Int) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: UnicodeScalar(key).map { String(Character($0)) } ?? "")
+        item.keyEquivalentModifierMask = []
+        return item
+    }
+
+    /// F16 and F17 make the two marks from any app, so that a mark costs one key press at the moment it happens.
+    /// A monitor only listens: the key still reaches the app in front, where those two do nothing. macOS lets
+    /// an app hear keys in other apps only with the Accessibility permission, the one Press Key uses.
+    private func watchMarkKeys() {
+        func handle(_ event: NSEvent) -> Bool {
+            let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard !event.isARepeat, held.isEmpty else { return false }
+            switch event.keyCode {
+            case 106: mark("missed", by: "key")
+            case 64: mark("wrong", by: "key")
+            default: return false
+            }
+            return true
+        }
+        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { _ = handle($0) }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { handle($0) ? nil : $0 }
     }
 
     @objc private func showRecordings() {

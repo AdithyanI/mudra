@@ -97,7 +97,7 @@ What the eval build saves, to a folder on the Mac and nowhere else:
 
 Its section in Settings has the switches for recording and for what video to keep, and the folder (`~/Library/Application Support/Mudra/eval` unless changed). Recording is on by default in that build. It sends nothing anywhere, and it switches off the update check so that an update cannot replace it with the normal app.
 
-Its Eval menu runs guided sample sessions, which ask for each gesture in turn, and lets you mark a gesture that should have fired or should not have. `scripts/eval.sh` replays the recordings through the rules as they are now and scores what fires against what was asked for and marked. The file format is described at the top of `Sources/Mudra/Recorder.swift`.
+Its Eval menu runs guided sample sessions, which ask for each gesture in turn, and lets you mark a gesture that should have fired (F16, from any app) or should not have (F17). `scripts/eval.sh` replays the recordings through the rules as they are now and scores what fires against what was asked for and marked. The file format is described at the top of `Sources/Mudra/Recorder.swift`.
 
 [AGENTS.md](AGENTS.md) is the map for coding agents, and reads well for people too: which file owns what, how to build and check, how to look at the windows without a screen, and the rules the app keeps (Apple frameworks only, nothing leaves the Mac, every release must stay updatable).
 
