@@ -68,6 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         live.onPracticeChange = { [weak self] in self?.apply() }
         #if EVAL
         watchMarkKeys()
+        Recorder.shared.onProblem = { [weak self] problem in
+            self?.hud.show(problem.map { "Mudra is not recording: \($0)" } ?? "Mudra is recording again", linger: 6)
+            self?.refresh()
+        }
         // The screen going dark is the surest sign that nobody is at the desk.
         for (name, what) in [(NSWorkspace.screensDidSleepNotification, "asleep"), (NSWorkspace.screensDidWakeNotification, "awake")] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -425,6 +429,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .paused, .noGestures, .notAsked, .resting: showIcon("hand.raised.slash", state)
         default: showIcon(live.practice ? "hand.wave" : "hand.raised", state)
         }
+        #if EVAL
+        // Mudra works on when the recorder cannot write, so this is the only place it shows.
+        if let problem = Recorder.shared.problem {
+            statusLine.title = "Not recording: \(problem)"
+            if !flashing { showIcon("exclamationmark.triangle", "Mudra is not recording: \(problem)") }
+        }
+        #endif
     }
 
     private func showIcon(_ symbol: String, _ description: String = "Mudra") {

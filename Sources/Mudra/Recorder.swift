@@ -142,6 +142,13 @@ final class Recorder {
     private var lastFire: [String: Any]?
     /// The app is quitting: frames still on their way must not start a new file or clip.
     private var over = false
+    /// What stood in the way of the frame in hand, and of the one before: the disk gone, or full.
+    private var issue: String?
+    private var trouble: String?
+    /// Why nothing, or no video, is being saved though recording is on; nil while all is well. On the main
+    /// thread. Mudra itself carries on either way, so without this days could go unrecorded and unnoticed.
+    private(set) var problem: String?
+    var onProblem: ((String?) -> Void)?
 
     private init() {
         encoder.outputFormatting = .sortedKeys
@@ -187,6 +194,12 @@ final class Recorder {
                 enabled = newValue
                 if !newValue { closeClip() }
                 switched(from: was)
+            }
+            // Switched off is not a problem; switched on, the next frame says how it goes.
+            if !newValue, problem != nil {
+                queue.sync { trouble = nil }
+                problem = nil
+                onProblem?(nil)
             }
         }
     }
@@ -241,7 +254,9 @@ final class Recorder {
             guard enabled, !over else { return }
             let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
             if handle != nil, Date().timeIntervalSince1970 >= nextDay { leave() }
+            issue = nil
             open()
+            if handle == nil { issue = "the recordings folder cannot be written to" }
             if count > 0 { reason(at: now) }
             var line = FrameLine(t: now, w: width, h: height, n: count, hands: hands)
             line.c = captured.isFinite ? captured : nil
@@ -250,6 +265,14 @@ final class Recorder {
             line.r = rule.isEmpty ? nil : rule
             line.v = filming ? film(pixels, at: now, width: width, height: height) : false
             if let data = try? encoder.encode(line) { write(data) }
+            if issue != trouble {
+                let new = issue
+                trouble = new
+                DispatchQueue.main.async {
+                    self.problem = new
+                    self.onProblem?(new)
+                }
+            }
         }
     }
 
@@ -336,6 +359,7 @@ final class Recorder {
             // The disk has gone or is full. Let go of the file, so that `open` tries again and carries on in it.
             if Date().timeIntervalSince(lastFailure) > 60 { Log.write("eval: cannot write the recording: \(error.localizedDescription)") }
             lastFailure = Date()
+            issue = "the recordings folder cannot be written to"
             self.handle = nil
             openFolder = nil
             root = nil
@@ -372,6 +396,7 @@ final class Recorder {
         let important = values?.volumeAvailableCapacityForImportantUsage ?? 0
         let free = important > 0 ? important : Int64(values?.volumeAvailableCapacity ?? .max)
         guard free < Self.spare else { return true }
+        issue = "the disk has under 10 GB free, so no video"
         if Date().timeIntervalSince(lastFailure) > 60 { Log.write("eval: under 10 GB free, not filming") }
         lastFailure = Date()
         return false
@@ -430,6 +455,7 @@ final class Recorder {
     }
 
     private func failed(_ writer: AVAssetWriter) {
+        issue = "video cannot be written"
         if Date().timeIntervalSince(lastFailure) > 60 { Log.write("eval: cannot write a clip: \(writer.error?.localizedDescription ?? "unknown")") }
         lastFailure = Date()
     }

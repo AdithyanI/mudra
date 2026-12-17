@@ -60,7 +60,7 @@ Start here when this is picked up again.
   - Marks by pose and hand from the menu, and sample-session cues for gestures that do not exist yet: worth doing when the first labels turn out too thin.
   - The recorder runs in step with the camera queue, so a disk that hangs (not one that goes away, which is handled) would stall recognition too. Not seen.
   - `t` stops while the Mac sleeps; clip lines carry a true `wall`.
-  - None of the disk-failure paths has been tried with a real unplugged disk.
+  - None of the disk-failure paths has been tried with a real unplugged disk. When the recorder cannot write, or the disk is nearly full, the menu bar icon turns to a warning triangle, the menu's first line says why, and a pill says so once (2026-12-17; tried with a folder made unwritable and then writable again: it said so, and recorded again within a minute).
 
 **Annotation and cleanup, separate from the app**
 - Claude is to be the annotator and cleaner (Adi, 2026-12-17); how and how often is decided later, and it waits on the decision above about frames leaving the Mac.
