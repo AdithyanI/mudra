@@ -14,9 +14,29 @@ struct FrameLine: Codable {
 }
 
 /// Eval build only, never in a release: saves what the hand tracking saw in each analysed frame, and the
-/// frames themselves as short clips, while a hand is in view and for three seconds after. A line of JSON
-/// per frame and per event in one file per launch, in the folder chosen in Settings. `scripts/eval.sh` replays it.
+/// frames themselves as video, in the folder chosen in Settings. `scripts/eval.sh` replays it.
 /// Its settings are in the app's defaults, not settings.json, so the released app's file is left as it is.
+/// Nothing kept is ever deleted here: pruning the store is a later, separate job.
+///
+/// The format (`format` on the `start` line; raise it when a reader would have to change):
+/// one `<launch time>-<host>.jsonl` per launch, a JSON object per line. Every line has `k` (its kind) and
+/// `t` (seconds on the clock the frames use); every line but a frame has `wall` (Unix time) too.
+/// - `start`: `format`, `version`, `build`, `host`. Written again when the folder changes.
+/// - `config`: the poses switched on and for which hands, `hold`, `tour` (practice rules). `camera`: its `name`,
+///   and `w`, `h` of the frames. The newest of each is repeated after a `start`.
+/// - `reset`: watching stopped, and the hold rule started afresh.
+/// - `f`: an analysed frame, with or without a hand: `w`, `h`, `n` (hands Vision found) and `hands`, each with
+///   `c` ("l", "r", "?") and `j`, every joint Vision gave as [x, y, confidence], 0...1 from the bottom left.
+/// - `fire`: `pose`, `left`. `mark`: `what` ("missed" or "wrong"), made from the Eval menu.
+///   `session` and `cue`: a sample session and what it asked for (`pose`, `left`, `count`, `seconds`, `text`).
+/// - `clip`: a video `file` beside the .jsonl, kept; `t` is its first frame's time, so a frame at `t` is at
+///   `t` minus the clip's `t` in it. The line is written when the clip is known to be kept, which can be after
+///   its frames' lines.
+///
+/// Video is every analysed frame, in clips of ten seconds. A clip is kept when a hand was found, a gesture fired,
+/// a mark was made or a sample session asked for something, in it or within the thirty seconds after it; any
+/// other clip is deleted once those thirty seconds have passed. So a gesture whose hand was never found is
+/// still there when it is marked as missed.
 final class Recorder {
     static let shared = Recorder()
     static let defaultFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mudra/eval")
@@ -24,18 +44,31 @@ final class Recorder {
     static var folder: URL {
         UserDefaults.standard.string(forKey: "evalFolder").map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultFolder
     }
-    /// Clips are deleted, oldest first, past this many gigabytes (`evalClipGB`).
-    private static var room: Int { Int((UserDefaults.standard.object(forKey: "evalClipGB") as? Double ?? 20) * 1_000_000_000) }
+    /// Megabits a second of video (`evalClipMbps` in the defaults): enough at 960×540 to train on later, not only to look at.
+    private static var bitRate: Int { Int((UserDefaults.standard.object(forKey: "evalClipMbps") as? Double ?? 6) * 1_000_000) }
+    /// A clip's length, how long before a hand, fire, mark or cue is kept, and how long after.
+    private static let clipLength = 10.0, before = 30.0, after = 3.0
+    /// Filming stops while the disk has less room than this, so it never fills the Mac's own disk.
+    private static let spare: Int64 = 10_000_000_000
 
     private final class Clip {
         let writer: AVAssetWriter
         let input: AVAssetWriterInput
         let adaptor: AVAssetWriterInputPixelBufferAdaptor
+        let url: URL
         let start: Double
         let width: Int
         let height: Int
-        init(writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor, start: Double, width: Int, height: Int) {
-            self.writer = writer; self.input = input; self.adaptor = adaptor; self.start = start; self.width = width; self.height = height
+        /// Its newest frame.
+        var end: Double
+        /// Its `clip` line is written: it stays.
+        var kept = false
+        /// Deleted as soon as the writer has let go of it.
+        var dropped = false
+        var done = false
+        init(writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor, url: URL, start: Double, width: Int, height: Int) {
+            self.writer = writer; self.input = input; self.adaptor = adaptor; self.url = url; self.start = start; self.end = start
+            self.width = width; self.height = height
         }
     }
 
@@ -47,8 +80,11 @@ final class Recorder {
     private var handle: FileHandle?
     /// The newest line of each kind that a file needs from its start: the settings in force and the camera.
     private var sticky: [String: Data] = [:]
-    private var lastHand = -Double.infinity
+    /// The newest hand, fire, mark or cue: what makes video worth keeping.
+    private var lastReason = -Double.infinity
     private var clip: Clip?
+    /// Closed clips with no reason to keep them yet, oldest first.
+    private var waiting: [Clip] = []
     private var clips = 0
     private let encoder = JSONEncoder()
     private var lastFailure = Date.distantPast
@@ -58,7 +94,6 @@ final class Recorder {
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let host = ProcessInfo.processInfo.hostName.split(separator: ".").first.map(String.init) ?? "mac"
         stem = "\(formatter.string(from: Date()))-\(host)"
-        queue.async { self.prune() }
         // Settings changes the defaults; take them up here.
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak self] _ in
             self?.queue.async { self?.reload() }
@@ -73,6 +108,8 @@ final class Recorder {
         // A new folder: the next line starts a new file there.
         if let openFolder, openFolder.standardizedFileURL != Self.folder.standardizedFileURL {
             closeClip()
+            waiting.forEach(drop)
+            waiting = []
             try? handle?.close()
             handle = nil
             self.openFolder = nil
@@ -104,6 +141,9 @@ final class Recorder {
                 self.open()
                 if keep { self.sticky[kind] = data }
                 self.write(data)
+                // The camera has stopped: no frame will come to close the clip.
+                if kind == "reset" { self.closeClip() }
+                if ["fire", "mark", "cue", "session"].contains(kind) { self.reason(at: time) }
             } else if keep {
                 self.sticky[kind] = data
             }
@@ -113,11 +153,9 @@ final class Recorder {
     func frame(at now: Double, pixels: CVPixelBuffer, hands: [HandSample], count: Int) {
         queue.sync {
             guard enabled else { return }
-            if count > 0 { lastHand = now }
-            // The frames after the hand has gone are what a replay needs to see the hold let go.
-            guard now - lastHand < 3 else { return closeClip() }
             let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
             open()
+            if count > 0 { reason(at: now) }
             if filming { film(pixels, at: now, width: width, height: height) }
             if let data = try? encoder.encode(FrameLine(t: now, w: width, h: height, n: count, hands: hands)) { write(data) }
         }
@@ -126,12 +164,17 @@ final class Recorder {
     /// Before quitting: a clip that is not closed keeps only what its last fragment holds.
     func finish() {
         queue.sync {
-            guard let clip else { return }
-            self.clip = nil
-            clip.input.markAsFinished()
-            let done = DispatchSemaphore(value: 0)
-            clip.writer.finishWriting { done.signal() }
-            _ = done.wait(timeout: .now() + 2)
+            if let clip {
+                self.clip = nil
+                clip.input.markAsFinished()
+                let done = DispatchSemaphore(value: 0)
+                clip.writer.finishWriting { done.signal() }
+                _ = done.wait(timeout: .now() + 2)
+                if !clip.kept { try? FileManager.default.removeItem(at: clip.url) }
+            }
+            // Nothing gave a reason to keep these, and nothing will now.
+            for clip in waiting { try? FileManager.default.removeItem(at: clip.url) }
+            waiting = []
         }
     }
 
@@ -154,7 +197,7 @@ final class Recorder {
         let info = Bundle.main.infoDictionary
         let start: [String: Any] = [
             "k": "start", "t": CACurrentMediaTime(), "wall": Date().timeIntervalSince1970,
-            "version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?",
+            "format": 2, "version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?",
             "host": ProcessInfo.processInfo.hostName,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: start, options: [.sortedKeys]) { write(data) }
@@ -167,18 +210,52 @@ final class Recorder {
         handle?.write(Data([0x0A]))
     }
 
+    /// A hand, a fire, a mark or a cue at `time`: the video around it stays.
+    private func reason(at time: Double) {
+        lastReason = max(lastReason, time)
+        for old in waiting { old.end >= time - Self.before ? keep(old) : drop(old) }
+        waiting = []
+        if let clip { keep(clip) }
+    }
+
+    private func keep(_ clip: Clip) {
+        guard !clip.kept else { return }
+        clip.kept = true
+        let wall = Date().timeIntervalSince1970 - (CACurrentMediaTime() - clip.start)
+        let line: [String: Any] = ["k": "clip", "t": clip.start, "wall": wall, "file": clip.url.lastPathComponent]
+        if let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) { write(data) }
+    }
+
+    private func drop(_ clip: Clip) {
+        clip.dropped = true
+        if clip.done { try? FileManager.default.removeItem(at: clip.url) }
+    }
+
+    private func hasRoom(_ folder: URL) -> Bool {
+        guard let free = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
+              free < Self.spare else { return true }
+        if Date().timeIntervalSince(lastFailure) > 60 { Log.write("eval: under 10 GB free, not filming") }
+        lastFailure = Date()
+        return false
+    }
+
     private func film(_ pixels: CVPixelBuffer, at now: Double, width: Int, height: Int) {
-        if let clip, clip.width != width || clip.height != height { closeClip() }
+        // A gap means the camera stopped and started: its two sides do not belong in one clip.
+        if let clip, clip.width != width || clip.height != height || now - clip.start >= Self.clipLength || now - clip.end > 2 { closeClip() }
+        while let oldest = waiting.first, oldest.end < now - Self.before {
+            waiting.removeFirst()
+            drop(oldest)
+        }
         if clip == nil {
-            guard let folder = openFolder else { return }
+            guard let folder = openFolder, hasRoom(folder) else { return }
             clips += 1
-            let name = "\(stem)-\(String(format: "%04d", clips)).mov"
-            guard let writer = try? AVAssetWriter(outputURL: folder.appendingPathComponent(name), fileType: .mov) else { return }
+            let url = folder.appendingPathComponent("\(stem)-\(String(format: "%05d", clips)).mov")
+            guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
             // Written out every second, so a clip cut short by a quit still plays.
             writer.movieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
                 AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 1_200_000],
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: Self.bitRate],
             ])
             input.expectsMediaDataInRealTime = true
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
@@ -188,12 +265,15 @@ final class Recorder {
                 return Log.write("eval: cannot write a clip: \(writer.error?.localizedDescription ?? "unknown")")
             }
             writer.startSession(atSourceTime: .zero)
-            clip = Clip(writer: writer, input: input, adaptor: adaptor, start: now, width: width, height: height)
-            // A frame at time t is at t minus this clip's t in the clip.
-            let line: [String: Any] = ["k": "clip", "t": now, "wall": Date().timeIntervalSince1970, "file": name]
-            if let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) { write(data) }
+            let new = Clip(writer: writer, input: input, adaptor: adaptor, url: url, start: now, width: width, height: height)
+            clip = new
+            if now - lastReason < Self.after { keep(new) }
         }
-        guard let clip, clip.input.isReadyForMoreMediaData else { return }
+        guard let clip else { return }
+        // Just after a hand, fire, mark or cue still counts as around it.
+        if now - lastReason < Self.after { keep(clip) }
+        clip.end = now
+        guard clip.input.isReadyForMoreMediaData else { return }
         clip.adaptor.append(pixels, withPresentationTime: CMTime(seconds: now - clip.start, preferredTimescale: 600))
     }
 
@@ -201,17 +281,12 @@ final class Recorder {
         guard let clip else { return }
         self.clip = nil
         clip.input.markAsFinished()
-        clip.writer.finishWriting {}
-    }
-
-    private func prune() {
-        let keys: [URLResourceKey] = [.fileSizeKey]
-        guard let files = try? FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: keys) else { return }
-        let movies = files.filter { $0.pathExtension == "mov" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-        var total = movies.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: Set(keys)).fileSize) ?? 0) }
-        for movie in movies where total > Self.room {
-            total -= (try? movie.resourceValues(forKeys: Set(keys)).fileSize) ?? 0
-            try? FileManager.default.removeItem(at: movie)
+        if !clip.kept { waiting.append(clip) }
+        clip.writer.finishWriting {
+            self.queue.async {
+                clip.done = true
+                if clip.dropped { try? FileManager.default.removeItem(at: clip.url) }
+            }
         }
     }
 }

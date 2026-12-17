@@ -27,16 +27,15 @@ The eval build exists and is described in `AGENTS.md` (Build and verify) and `RE
 ## Current Work
 
 - [ ] Install the eval build on the everyday Mac (`git pull && scripts/install-app.sh --eval`), point its folder at the external disk (8 TB; an encrypted volume, since the clips show a face and a room), and record a first thumbs sample session.
-- [ ] Recorder changes for long-term storage (see below), then measure power before and after with `powermetrics`: it runs all day.
+- [ ] Measure the eval build's power with `powermetrics` while watching, video on and off (it now encodes every analysed frame, four a second with no hand in view), and check one real kept clip by eye. `powermetrics` needs Adi's password.
+- [ ] From the first thumbs session: the two things Adi notices most (2026-12-17) are thumbs, and a second sign straight after the first being slow.
 
 ## Remaining Work
 
 **Recorder, for long-term storage**
-- A "keep everything" setting: no size cap on the external disk. The current cap (20 GB by default) deletes the oldest clips.
-- A rolling buffer of the last ~30 s, saved when a hand appears, a gesture fires, or a mark is made. Today recording starts only once Vision finds a hand, so a gesture whose hand was never found leaves nothing behind, and those are among the misses that matter.
-- Better quality around fires, marks and sample cues (higher bitrate, or full-quality stills); the everyday clips are compressed for looking at, not for training.
-- Store raw metadata generously: every joint Vision gives with its confidence (low ones included), its left/right guess, frame size and camera, the settings in force, fires, marks and cues. Most of this is already in the `.jsonl`.
-- A format version on the `start` line, and the format described next to the code, so later tools can rely on it.
+- Done 2026-12-17: no size cap, the thirty seconds before a hand, fire, mark or cue kept, 6 Mbit/s video, a frame line for every analysed frame, format 2 described at the top of `Recorder.swift`.
+- Open: video is only the analysed frames, so a gesture whose hand Vision never found is filmed at four frames a second. Filming every camera frame (15 a second) would serve an image model better; decide after the power measurement.
+- Open: a clip left undecided by a crash stays in the folder with no `clip` line. The later cleanup job can treat a `.mov` no line names as one to delete.
 
 **Annotation and cleanup, separate from the app**
 - Adi runs a scheduled cleanup job over the recordings, starting with the moments around fires and marks. A vision model (Gemini) can label clips: which gesture, which hand, or none. That job reads the store; it does not live in Mudra.
@@ -59,7 +58,9 @@ The eval build exists and is described in `AGENTS.md` (Build and verify) and `RE
 - One codebase: everything for evaluation sits behind `#if EVAL` on `main`, is never released (`scripts/release.sh` refuses an `-eval` version), and is described openly in the README. A separate private branch was tried and dropped as confusing (2026-12-16).
 - Recording is local only: the recorder has no network code, the eval build switches the update check off, and recordings are never committed or copied off the Mac.
 - Recording is on by default in the eval build (Adi, 2026-12-16).
+- No storage cap: the disk has 8 TB, and pruning is a later, separate decision (Adi, 2026-12-17). The recorder deletes only video that had no hand, fire, mark or cue in it or in the thirty seconds after, and stops filming under 10 GB free.
 
 ## Evidence and Progress
 
 - 2026-12-16: eval build on `main`, installed on the MacBook as 0.5.18-eval and signed with the Developer ID. The normal build was searched and holds none of the recorder's strings; `scripts/check-full.sh` passed; `scripts/eval.sh` ran over two recordings with no frames yet, as watching was paused on that Mac. Recording with a real hand is still unproven.
+- 2026-12-17: recorder rewritten for long-term storage. Driven with 150 s of made-up frames (a hand at 50 s, a mark at 100 s): the eight ten-second clips within thirty seconds before each were kept with their `clip` lines and the other seven deleted; 600 frame lines; clips play as 960×540 H.264. Installed on the MacBook, where watching is paused, so still no real frames.

@@ -777,24 +777,19 @@ private struct KeyRecorder: View {
 private struct EvalSection: View {
     @AppStorage("record") private var record = true
     @AppStorage("evalClips") private var clips = true
-    @AppStorage("evalClipGB") private var clipGB = 20.0
     @AppStorage("evalFolder") private var folder = ""
 
     var body: some View {
         Section("Eval build") {
             Toggle(isOn: $record) {
                 Text("Record what the camera sees")
-                Text("While a hand is in view: the hand points of every analysed frame, what fired, and what you mark from the menu's Eval submenu. scripts/eval.sh replays it against the current rules.")
+                Text("The hand points of every analysed frame, what fired, and what you mark from the menu's Eval submenu. scripts/eval.sh replays it against the current rules.")
             }
             Toggle(isOn: $clips) {
-                Text("Keep video clips too")
-                Text("The same frames as video, to see what the camera saw when a gesture was missed.")
+                Text("Keep video too")
+                Text("The same frames as video, around every hand, fire and mark, from 30 seconds before. Video with none of those is deleted; nothing kept is ever removed, so point this at a disk with room.")
             }
             .disabled(!record)
-            Picker("Keep clips up to", selection: $clipGB) {
-                ForEach([5.0, 20, 100, 500], id: \.self) { Text("\(Int($0)) GB").tag($0) }
-            }
-            .disabled(!record || !clips)
             LabeledContent("Save to") {
                 HStack {
                     Text(folder.isEmpty ? "Application Support/Mudra/eval" : (folder as NSString).abbreviatingWithTildeInPath)
