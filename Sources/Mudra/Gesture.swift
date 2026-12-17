@@ -207,15 +207,18 @@ enum HandReader {
     }
 }
 
-/// Fires once when a pose has been held still. The same sign cannot fire again until the hand has dropped,
-/// so a raised palm fires once however long it is up. A different sign, held still in its turn, fires
-/// straight away: going from one sign to the next without lowering the hand is how they are used.
+/// Fires once when a pose has been held still. The same sign cannot fire again until it has been let go, by
+/// lowering the hand or by folding the fingers for a moment, so a raised palm fires once however long it is up.
+/// A different sign, held still in its turn, fires straight away: going from one sign to the next without
+/// lowering the hand is how they are used.
 struct HoldGesture {
     var holdTime = 0.5
     private let releaseTime = 0.6
-    /// With a hand still in view the wait is longer: a raised palm that flickers
-    /// out of recognition for a moment must not fire a second time.
-    private let lingerTime = 1.5
+    /// With a hand still in view, the sign has to have been gone this long before it can fire again: fold the
+    /// finger for a moment and show it again, without lowering the hand. Longer than a flicker: measured on
+    /// 2026-12-17, a held sign dropped out of recognition for one to four frames at a time (47 of 76 gaps), and
+    /// at 0.35 s the day's replay fired again only where a sign had been shown again, 1.2 s or more later.
+    private let lingerTime = 0.35
     /// A missed frame or two does not break a hold.
     private let gapTolerance = 0.3
     /// How far the wrist may drift during a hold, in palm lengths.
@@ -268,7 +271,9 @@ struct HoldGesture {
         let unbroken = time - lastSeenBefore <= gapTolerance
         if let held, unbroken, held.pose == pose, held.hand == hand, step <= reading.palm * maxSpeed * elapsed,
            hypot(reading.wrist.x - held.wrist.x, reading.wrist.y - held.wrist.y) <= reading.palm * maxDrift {
-            if time - held.since >= holdTime {
+            // A hold is counted in frames, and frames arrive a hair early as often as late: at 15 a second four
+            // of them span 0.198 s, so a hold of 0.2 s waited for a fifth. The small allowance lets four count.
+            if time - held.since >= holdTime - 0.02 {
                 spent = (pose, hand, time)
                 return pose
             }

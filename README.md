@@ -32,7 +32,7 @@ It was built for hands-free dictation: raise an open palm to start recording, ma
 | Little Finger | Little finger straight up, the other three folded, palm to the camera |
 | Index Finger | Index finger straight up, the other three folded, palm to the camera |
 
-Hold a gesture still for a moment to set it off (0.2 seconds unless you change it). Nothing else runs until you lower your hand. An open palm counts only with the palm towards the camera, so a hand raised in passing does not set it off. After 30 minutes with no hand in view and no typing or mouse movement, the camera switches off until you touch the Mac again.
+Hold a gesture still for a moment to set it off (0.2 seconds unless you change it). The same gesture runs again once you have let it go for a moment, by lowering the hand or folding the fingers; a different gesture runs straight away. An open palm counts only with the palm towards the camera, so a hand raised in passing does not set it off. After 30 minutes with no hand in view and no typing or mouse movement, the camera switches off until you touch the Mac again.
 
 Every gesture starts switched off. Each has its own switch and action in Settings, and can do something different for your left and right hand. Practice mode names every gesture it sees, and which hand, without running anything.
 
