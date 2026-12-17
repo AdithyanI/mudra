@@ -1,6 +1,7 @@
 #if EVAL
 import AVFoundation
 import QuartzCore
+import Vision
 
 /// One analysed frame as the recorder saves it.
 struct FrameLine: Codable {
@@ -11,6 +12,17 @@ struct FrameLine: Codable {
     /// How many hands Vision found.
     let n: Int
     let hands: [HandSample]
+    /// When the camera took the frame, on the same clock as `t`, which is when it reached the app.
+    var c: Double?
+    /// Milliseconds Vision took over it.
+    var ms: Double?
+    /// Seconds since the keyboard or mouse was last touched: hands that are typing are not gesturing.
+    var i: Double?
+    /// Whether the frame went into the video.
+    var v: Bool?
+    /// What the rules made of each hand that counted, nearest first: "R:peace[uucc]" is a right hand read as a
+    /// peace sign, its fingers index to little up, up, curled, curled. As this build's rules saw it.
+    var r: [String]?
 }
 
 /// Eval build only, never in a release: saves what the hand tracking saw in each analysed frame, and the
@@ -21,28 +33,42 @@ struct FrameLine: Codable {
 /// The format (`format` on the `start` line; raise it when a reader would have to change):
 /// one `<launch time>-<host>.jsonl` per launch, a JSON object per line. Every line has `k` (its kind) and
 /// `t` (seconds on the clock the frames use); every line but a frame has `wall` (Unix time) too.
-/// - `start`: `format`, `version`, `build`, `host`. Written again when the folder changes.
+/// - `start`: `format`, `version`, `build`, `host`, and what it takes to read old data after the code and macOS
+///   have moved on: `commit` (this build's source, with `+` when it had uncommitted changes), `os`, `model` (the Mac)
+///   and `vision` (the hand request's revision). Written again when the folder changes or the disk comes back.
 /// - `config`: the poses switched on and for which hands, `hold`, `tour` (practice rules). `camera`: its `name`,
-///   and `w`, `h` of the frames. The newest of each is repeated after a `start`.
+///   `w`, `h` of the frames, `fps`, `mirrored` and `centerStage`. The newest of each is repeated after a `start`
+///   and when recording is switched back on.
 /// - `reset`: watching stopped, and the hold rule started afresh.
 /// - `f`: an analysed frame, with or without a hand: `w`, `h`, `n` (hands Vision found) and `hands`, each with
-///   `c` ("l", "r", "?") and `j`, every joint Vision gave as [x, y, confidence], 0...1 from the bottom left.
-/// - `fire`: `pose`, `left`. `mark`: `what` ("missed" or "wrong"), made from the Eval menu.
+///   `c` ("l", "r", "?"), `p` (Vision's confidence in the hand) and `j`, every joint Vision gave as
+///   [x, y, confidence], 0...1 from the bottom left. Also `c` (when the camera took it; `t` is when it reached
+///   the app), `ms` (Vision's time over it), `i` (seconds since the keyboard or mouse was touched), `v`
+///   (whether it is in the video) and `r` (what this build's rules made of each hand, as "R:peace[uucc]").
+/// - `fire`: `pose`, `left`. `outcome`: what became of a fire, as `what`: "ran", "failed", "practice", "session",
+///   "editing" (a field in Settings had the keyboard) or "unset" (nothing set for that hand). Never what it runs.
+/// - `mark`: `what` ("missed" or "wrong"), made from the Eval menu, with `fire`, the newest fire before it.
 ///   `session` and `cue`: a sample session and what it asked for (`pose`, `left`, `count`, `seconds`, `text`).
 /// - `clip`: a video `file` beside the .jsonl, kept; `t` is its first frame's time, so a frame at `t` is at
 ///   `t` minus the clip's `t` in it. The line is written when the clip is known to be kept, which can be after
 ///   its frames' lines.
 ///
-/// Video is every analysed frame, in clips of ten seconds. A clip is kept when a hand was found, a gesture fired,
-/// a mark was made or a sample session asked for something, in it or within the thirty seconds after it; any
-/// other clip is deleted once those thirty seconds have passed. So a gesture whose hand was never found is
-/// still there when it is marked as missed.
+/// Video is in clips of ten seconds, a key frame every second, and holds every frame the camera gives, the ones
+/// between analysed frames too (`evalAllFrames`; those have no line, and are found by their time). Every clip is
+/// kept (`evalKeepAll`): video with no hand in it is what a model learns "nothing" from, and where a hand Vision
+/// missed is found later. With that switched off, a clip is kept when a hand was found, a gesture fired, a mark
+/// was made or a sample session asked for something, in it or within the thirty seconds after it, and any
+/// other clip is deleted once those thirty seconds have passed.
 final class Recorder {
     static let shared = Recorder()
     static let defaultFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mudra/eval")
     /// Where recordings go: `evalFolder` in the defaults, or Application Support.
     static var folder: URL {
         UserDefaults.standard.string(forKey: "evalFolder").map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultFolder
+    }
+    /// The eval build's switches are all on unless switched off, in Settings or with `defaults write`.
+    private static func flag(_ key: String) -> Bool {
+        UserDefaults.standard.object(forKey: key) == nil || UserDefaults.standard.bool(forKey: key)
     }
     /// Megabits a second of video (`evalClipMbps` in the defaults): enough at 960×540 to train on later, not only to look at.
     private static var bitRate: Int { Int((UserDefaults.standard.object(forKey: "evalClipMbps") as? Double ?? 6) * 1_000_000) }
@@ -57,6 +83,8 @@ final class Recorder {
         let adaptor: AVAssetWriterInputPixelBufferAdaptor
         let url: URL
         let start: Double
+        /// The time of day it started. Not worked out later from `start`: that clock stops while the Mac sleeps.
+        let wall = Date().timeIntervalSince1970
         let width: Int
         let height: Int
         /// Its newest frame.
@@ -73,8 +101,11 @@ final class Recorder {
     }
 
     private let queue = DispatchQueue(label: "mudra.recorder")
-    private var enabled = UserDefaults.standard.object(forKey: "record") as? Bool ?? true
-    private var filming = UserDefaults.standard.object(forKey: "evalClips") as? Bool ?? true
+    private var enabled = Recorder.flag("record")
+    private var filming = Recorder.flag("evalClips")
+    private var keepAll = Recorder.flag("evalKeepAll")
+    private var allFrames = Recorder.flag("evalAllFrames")
+    private var term: DispatchSourceSignal?
     private var openFolder: URL?
     private let stem: String
     private var handle: FileHandle?
@@ -88,6 +119,10 @@ final class Recorder {
     private var clips = 0
     private let encoder = JSONEncoder()
     private var lastFailure = Date.distantPast
+    /// The newest fire, for a mark to point at.
+    private var lastFire: [String: Any]?
+    /// The app is quitting: frames still on their way must not start a new file or clip.
+    private var over = false
 
     private init() {
         encoder.outputFormatting = .sortedKeys
@@ -99,18 +134,30 @@ final class Recorder {
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak self] _ in
             self?.queue.async { self?.reload() }
         }
+        // A restart from a script or a logout ends the app with this signal, not through the app delegate:
+        // close the clip properly then too.
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { [weak self] in
+            self?.finish()
+            exit(0)
+        }
+        term.resume()
+        self.term = term
     }
 
     private func reload() {
         let defaults = UserDefaults.standard
-        enabled = defaults.object(forKey: "record") as? Bool ?? true
-        filming = defaults.object(forKey: "evalClips") as? Bool ?? true
+        let was = enabled
+        enabled = Self.flag("record")
+        filming = Self.flag("evalClips")
+        keepAll = Self.flag("evalKeepAll")
+        allFrames = Self.flag("evalAllFrames")
         if !enabled || !filming { closeClip() }
+        if enabled, !was { resume() }
         // A new folder: the next line starts a new file there.
         if let openFolder, openFolder.standardizedFileURL != Self.folder.standardizedFileURL {
             closeClip()
-            waiting.forEach(drop)
-            waiting = []
             try? handle?.close()
             handle = nil
             self.openFolder = nil
@@ -122,17 +169,28 @@ final class Recorder {
         set {
             UserDefaults.standard.set(newValue, forKey: "record")
             queue.sync {
+                let was = enabled
                 enabled = newValue
                 if !newValue { closeClip() }
+                if newValue, !was { resume() }
             }
         }
+    }
+
+    /// Recording is back on: the settings and camera may have changed while it was off, and the file must say so.
+    private func resume() {
+        guard handle != nil else { return }
+        for kind in sticky.keys.sorted() { write(sticky[kind]!) }
     }
 
     /// `time` is on the clock the frames use.
     func event(_ kind: String, _ fields: [String: Any] = [:], at time: Double = CACurrentMediaTime()) {
         let wall = Date().timeIntervalSince1970
         queue.async {
+            guard !self.over else { return }
             var line = fields
+            if kind == "mark", let fire = self.lastFire { line["fire"] = fire }
+            if kind == "fire" { self.lastFire = fields.merging(["t": time]) { $1 } }
             line["k"] = kind
             line["t"] = time
             line["wall"] = wall
@@ -151,20 +209,36 @@ final class Recorder {
         }
     }
 
-    func frame(at now: Double, pixels: CVPixelBuffer, hands: [HandSample], count: Int) {
+    /// An analysed frame. `captured` is when the camera took it, `vision` the seconds Vision spent on it.
+    func frame(at now: Double, pixels: CVPixelBuffer, hands: [HandSample], count: Int, captured: Double, vision: Double, rule: [String]) {
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0) ?? .mouseMoved)
         queue.sync {
-            guard enabled else { return }
+            guard enabled, !over else { return }
             let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
             open()
             if count > 0 { reason(at: now) }
-            if filming { film(pixels, at: now, width: width, height: height) }
-            if let data = try? encoder.encode(FrameLine(t: now, w: width, h: height, n: count, hands: hands)) { write(data) }
+            var line = FrameLine(t: now, w: width, h: height, n: count, hands: hands)
+            line.c = captured.isFinite ? captured : nil
+            line.ms = (vision * 10_000).rounded() / 10
+            line.i = (idle * 10).rounded() / 10
+            line.r = rule.isEmpty ? nil : rule
+            line.v = filming ? film(pixels, at: now, width: width, height: height) : false
+            if let data = try? encoder.encode(line) { write(data) }
+        }
+    }
+
+    /// A frame the camera gave between analysed ones: into the video only.
+    func between(at now: Double, pixels: CVPixelBuffer) {
+        queue.sync {
+            guard enabled, filming, allFrames, handle != nil, !over else { return }
+            _ = film(pixels, at: now, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
         }
     }
 
     /// Before quitting: a clip that is not closed keeps only what its last fragment holds.
     func finish() {
         queue.sync {
+            over = true
             if let clip {
                 self.clip = nil
                 clip.input.markAsFinished()
@@ -176,6 +250,8 @@ final class Recorder {
             // Nothing gave a reason to keep these, and nothing will now.
             for clip in waiting { try? FileManager.default.removeItem(at: clip.url) }
             waiting = []
+            try? handle?.close()
+            handle = nil
         }
     }
 
@@ -194,12 +270,16 @@ final class Recorder {
         let url = folder.appendingPathComponent("\(stem).jsonl")
         if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
         handle = try? FileHandle(forWritingTo: url)
-        handle?.seekToEndOfFile()
+        _ = try? handle?.seekToEnd()
         let info = Bundle.main.infoDictionary
+        var model = [CChar](repeating: 0, count: 64), size = model.count
+        sysctlbyname("hw.model", &model, &size, nil, 0)
         let start: [String: Any] = [
             "k": "start", "t": CACurrentMediaTime(), "wall": Date().timeIntervalSince1970,
-            "format": 2, "version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?",
-            "host": ProcessInfo.processInfo.hostName,
+            "format": 3, "version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?",
+            "host": ProcessInfo.processInfo.hostName, "commit": info?["MudraCommit"] as? String ?? "?",
+            "os": ProcessInfo.processInfo.operatingSystemVersionString, "model": String(cString: model),
+            "vision": VNDetectHumanHandPoseRequest.currentRevision,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: start, options: [.sortedKeys]) { write(data) }
         for kind in sticky.keys.sorted() { write(sticky[kind]!) }
@@ -207,8 +287,18 @@ final class Recorder {
     }
 
     private func write(_ data: Data) {
-        handle?.write(data)
-        handle?.write(Data([0x0A]))
+        guard let handle else { return }
+        do {
+            try handle.write(contentsOf: data + [0x0A])
+        } catch {
+            // The disk has gone or is full. Let go of the file, so that `open` tries again and carries on in it.
+            if Date().timeIntervalSince(lastFailure) > 60 { Log.write("eval: cannot write the recording: \(error.localizedDescription)") }
+            lastFailure = Date()
+            self.handle = nil
+            openFolder = nil
+            try? handle.close()
+            closeClip()
+        }
     }
 
     /// A hand, a fire, a mark or a cue at `time`: the video around it stays.
@@ -222,8 +312,7 @@ final class Recorder {
     private func keep(_ clip: Clip) {
         guard !clip.kept else { return }
         clip.kept = true
-        let wall = Date().timeIntervalSince1970 - (CACurrentMediaTime() - clip.start)
-        let line: [String: Any] = ["k": "clip", "t": clip.start, "wall": wall, "file": clip.url.lastPathComponent]
+        let line: [String: Any] = ["k": "clip", "t": clip.start, "wall": clip.wall, "file": clip.url.lastPathComponent]
         if let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) { write(data) }
     }
 
@@ -240,7 +329,8 @@ final class Recorder {
         return false
     }
 
-    private func film(_ pixels: CVPixelBuffer, at now: Double, width: Int, height: Int) {
+    /// True when the frame went into a clip.
+    private func film(_ pixels: CVPixelBuffer, at now: Double, width: Int, height: Int) -> Bool {
         // A gap means the camera stopped and started: its two sides do not belong in one clip.
         if let clip, clip.width != width || clip.height != height || now - clip.start >= Self.clipLength || now - clip.end > 2 { closeClip() }
         while let oldest = waiting.first, oldest.end < now - Self.before {
@@ -248,34 +338,46 @@ final class Recorder {
             drop(oldest)
         }
         if clip == nil {
-            guard let folder = openFolder, hasRoom(folder) else { return }
+            guard let folder = openFolder, hasRoom(folder) else { return false }
             clips += 1
             let url = folder.appendingPathComponent("\(stem)-\(String(format: "%05d", clips)).mov")
-            guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
+            guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return false }
             // Written out every second, so a clip cut short by a quit still plays.
             writer.movieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
                 AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: Self.bitRate],
+                // A key frame every second, so a later tool can jump to any moment without decoding the whole clip.
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: Self.bitRate, AVVideoMaxKeyFrameIntervalDurationKey: 1],
             ])
             input.expectsMediaDataInRealTime = true
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
-            guard writer.canAdd(input) else { return }
+            guard writer.canAdd(input) else { return false }
             writer.add(input)
             guard writer.startWriting() else {
-                return Log.write("eval: cannot write a clip: \(writer.error?.localizedDescription ?? "unknown")")
+                failed(writer)
+                return false
             }
             writer.startSession(atSourceTime: .zero)
             let new = Clip(writer: writer, input: input, adaptor: adaptor, url: url, start: now, width: width, height: height)
             clip = new
-            if now - lastReason < Self.after { keep(new) }
         }
-        guard let clip else { return }
+        guard let clip else { return false }
         // Just after a hand, fire, mark or cue still counts as around it.
-        if now - lastReason < Self.after { keep(clip) }
+        if keepAll || now - lastReason < Self.after { keep(clip) }
+        // A frame's place in the clip is its time, so two frames cannot share one.
+        guard now > clip.end || now == clip.start else { return false }
         clip.end = now
-        guard clip.input.isReadyForMoreMediaData else { return }
-        clip.adaptor.append(pixels, withPresentationTime: CMTime(seconds: now - clip.start, preferredTimescale: 600))
+        guard clip.input.isReadyForMoreMediaData else { return false }
+        if clip.adaptor.append(pixels, withPresentationTime: CMTime(seconds: now - clip.start, preferredTimescale: 600)) { return true }
+        // The writer has given up (the disk went, most likely): end this clip, and the next frame starts another.
+        failed(clip.writer)
+        closeClip()
+        return false
+    }
+
+    private func failed(_ writer: AVAssetWriter) {
+        if Date().timeIntervalSince(lastFailure) > 60 { Log.write("eval: cannot write a clip: \(writer.error?.localizedDescription ?? "unknown")") }
+        lastFailure = Date()
     }
 
     private func closeClip() {

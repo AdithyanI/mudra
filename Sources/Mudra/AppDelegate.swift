@@ -445,8 +445,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let which = hand.map { $0 ? " · left hand" : " · right hand" } ?? ""
             if settings.sound { Chime.play(Chime.fired) }
             hud.show("✓ \(pose.emoji)\(which)     \(session.current)", linger: 3)
-            return
+            return Recorder.shared.event("outcome", ["pose": pose.rawValue, "what": "session"])
         }
+        // What became of a fire, never what it runs: a label for the recording.
+        func outcome(_ what: String) {
+            if !test { Recorder.shared.event("outcome", ["pose": pose.rawValue, "what": what]) }
+        }
+        #else
+        func outcome(_ what: String) {}
         #endif
         if live.practice, !test {
             let which = hand.map { $0 ? "left" : "right" }
@@ -456,15 +462,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             lastEvent = "Practice: \(name)"
             if settings.sound { Chime.play(Chime.fired) }
             hud.show("Practice: \(name)")
+            outcome("practice")
             return refresh()
         }
         // A command or link half typed in Settings is not yet what the person means.
         if !test, settingsWindow?.isKeyWindow == true, settingsWindow?.firstResponder is NSText {
             Log.write("\(pose.rawValue) ignored: a field in Settings is being edited")
+            outcome("editing")
             return hud.show("Click outside the text field to use gestures", linger: 3)
         }
         let action = setting.action(isLeft: hand)
-        guard test || (settings.watching && setting.hands?.allows(hand) == true) else { return }
+        guard test || (settings.watching && setting.hands?.allows(hand) == true) else { return outcome("unset") }
         // Asking for access is fine from the Test button, never from a gesture.
         if test, action.kind == .key { GestureAction.requestKeyAccess() }
         // Name the hand only where the two hands do different things.
@@ -489,6 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         action.run { problem in
             let time = self.clock.string(from: Date())
+            outcome(problem == nil ? "ran" : "failed")
             if let problem {
                 Log.write("\(pose.rawValue) failed: \(problem)")
                 self.lastEvent = "\(pose.emoji) \(pose.name) at \(time): \(problem)"

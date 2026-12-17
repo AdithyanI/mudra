@@ -777,6 +777,8 @@ private struct KeyRecorder: View {
 private struct EvalSection: View {
     @AppStorage("record") private var record = true
     @AppStorage("evalClips") private var clips = true
+    @AppStorage("evalKeepAll") private var keepAll = true
+    @AppStorage("evalAllFrames") private var allFrames = true
     @AppStorage("evalFolder") private var folder = ""
 
     var body: some View {
@@ -787,9 +789,19 @@ private struct EvalSection: View {
             }
             Toggle(isOn: $clips) {
                 Text("Keep video too")
-                Text("The same frames as video, around every hand, fire and mark, from 30 seconds before. Video with none of those is deleted; nothing kept is ever removed, so point this at a disk with room.")
+                Text("What the camera saw, in ten-second clips. Nothing kept is ever removed, so point this at a disk with room.")
             }
             .disabled(!record)
+            Toggle(isOn: $keepAll) {
+                Text("Keep video with no hand in it")
+                Text("Off: only video around a hand, fire or mark is kept, from 30 seconds before, and the rest is deleted.")
+            }
+            .disabled(!record || !clips)
+            Toggle(isOn: $allFrames) {
+                Text("Film every camera frame")
+                Text("Off: only the frames Mudra analyses, about four a second while no hand is in view.")
+            }
+            .disabled(!record || !clips)
             LabeledContent("Save to") {
                 HStack {
                     Text(folder.isEmpty ? "Application Support/Mudra/eval" : (folder as NSString).abbreviatingWithTildeInPath)

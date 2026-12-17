@@ -92,10 +92,10 @@ Recognition is tuned against recordings of real hands, not by feel. `scripts/ins
 
 What the eval build saves, to a folder on the Mac and nowhere else:
 
-- For every frame it analyses, the hand points Vision found, and every gesture that fired, in one `.jsonl` file per launch.
-- Video of the same frames, in ten-second clips, around every hand, fire and mark, from thirty seconds before. Video with none of those in it is deleted; nothing that was kept is ever removed, so it wants a disk with room.
+- For every frame it analyses, the hand points Vision found and what the rules made of them, every gesture that fired and whether it ran, in one `.jsonl` file per launch. Never what a gesture is set to do.
+- Video of everything the camera sees while Mudra is watching, in ten-second clips. Nothing is ever removed, so it wants a disk with room: about two gigabytes for each hour. A switch keeps only the video around a hand, a fire or a mark instead.
 
-Its section in Settings has the switches for recording and for video, and the folder (`~/Library/Application Support/Mudra/eval` unless changed). Recording is on by default in that build. It sends nothing anywhere, and it switches off the update check so that an update cannot replace it with the normal app.
+Its section in Settings has the switches for recording and for what video to keep, and the folder (`~/Library/Application Support/Mudra/eval` unless changed). Recording is on by default in that build. It sends nothing anywhere, and it switches off the update check so that an update cannot replace it with the normal app.
 
 Its Eval menu runs guided sample sessions, which ask for each gesture in turn, and lets you mark a gesture that should have fired or should not have. `scripts/eval.sh` replays the recordings through the rules as they are now and scores what fires against what was asked for and marked. The file format is described at the top of `Sources/Mudra/Recorder.swift`.
 

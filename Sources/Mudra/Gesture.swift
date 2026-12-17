@@ -59,6 +59,8 @@ struct HandSample: Codable {
     /// "l", "r" or "?".
     let c: String
     let j: [String: [Double]]
+    /// Vision's confidence that this is a hand at all. Recordings from before it was saved have none.
+    let p: Double?
 
     init?(_ hand: VNHumanHandPoseObservation) {
         guard let points = try? hand.recognizedPoints(.all) else { return nil }
@@ -68,6 +70,7 @@ struct HandSample: Codable {
             joints[name.rawValue.rawValue] = [Double(point.location.x), Double(point.location.y), Double(point.confidence)]
         }
         j = joints
+        p = Double(hand.confidence)
     }
 }
 

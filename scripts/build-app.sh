@@ -29,6 +29,10 @@ cp Resources/Info.plist "$app/Contents/Info.plist"
 if [[ ${#flags[@]} -gt 0 ]]; then
   version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version-eval" "$app/Contents/Info.plist"
+  # Which source made a recording: each file's first line carries it.
+  commit=$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+  [[ -z "$(git status --porcelain 2>/dev/null)" ]] || commit+=+
+  /usr/libexec/PlistBuddy -c "Add :MudraCommit string $commit" "$app/Contents/Info.plist"
 fi
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 

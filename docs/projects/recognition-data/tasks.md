@@ -29,15 +29,20 @@ The eval build exists and is described in `AGENTS.md` (Build and verify) and `RE
 - [x] Eval build on the Mac mini (the everyday Mac), recording to `/Volumes/DobbyData/Mudra/eval` on the 8 TB disk (2026-12-17). The MacBook is back on the normal app.
 - [ ] Adi: a thumbs sample session on the Mac mini (Eval menu), and marks through the day.
 - [ ] Adi to decide: the 8 TB volume is not encrypted, and the clips show a face and a room. APFS can encrypt it in place; it needs a passphrase kept somewhere.
-- [ ] Measure the eval build's power with `powermetrics` while watching, video on and off (it now encodes every analysed frame, four a second with no hand in view), and check one real kept clip by eye. `powermetrics` needs Adi's password.
+- [ ] Measure the eval build's power with `powermetrics` while watching, video on and off, and check one real clip by eye. `powermetrics` needs Adi's password. Rough stand-in from `ps` on the Mac mini, a hand in view much of the time: 12% of a core filming analysed frames only, 17.5% filming every frame.
+- [ ] Look into the camera's delay: frames reach the app a median 103 ms after the StreamCam took them (`t` minus `c`), more than Vision's 13 ms and half the 0.2 s hold. It is part of why a gesture does not feel instant.
 - [ ] From the first thumbs session: the two things Adi notices most (2026-12-17) are thumbs, and a second sign straight after the first being slow.
 
 ## Remaining Work
 
 **Recorder, for long-term storage**
-- Done 2026-12-17: no size cap, the thirty seconds before a hand, fire, mark or cue kept, 6 Mbit/s video, a frame line for every analysed frame, format 2 described at the top of `Recorder.swift`.
-- Open: video is only the analysed frames, so a gesture whose hand Vision never found is filmed at four frames a second. Filming every camera frame (15 a second) would serve an image model better; decide after the power measurement.
-- Open: a clip left undecided by a crash stays in the folder with no `clip` line. The later cleanup job can treat a `.mov` no line names as one to delete.
+- Done 2026-12-17: no size cap; every camera frame filmed and every clip kept (both can be switched off in its Settings); 6 Mbit/s with a key frame a second; format 3, described at the top of `Recorder.swift`, with the build's commit, macOS, Mac and Vision revision on each file's first line; per frame the capture time, Vision's time, seconds since keyboard or mouse, Vision's confidence in the hand and the rules' own verdict; what became of each fire; a mark names the fire before it.
+- Left out on purpose, from the three reviews of 2026-12-17:
+  - A larger camera mode or more than two hands: they would change what the app itself sees, and the eval build has to see what the released app sees.
+  - Body pose, to tie a hand to a person and check left and right: a second Vision request on every frame. Measure power first.
+  - Marks by pose and hand from the menu, and sample-session cues for gestures that do not exist yet: worth doing when the first labels turn out too thin.
+  - The recorder is called synchronously from the camera queue, so a stalling disk would stall recognition too. Not seen; the encoder dropped no frame in 145 clips.
+  - `t` stops while the Mac sleeps (clip lines carry a true `wall`); the frames of a file changed mid-clip when the folder is changed are not followed.
 
 **Annotation and cleanup, separate from the app**
 - Adi runs a scheduled cleanup job over the recordings, starting with the moments around fires and marks. A vision model (Gemini) can label clips: which gesture, which hand, or none. That job reads the store; it does not live in Mudra.
@@ -60,10 +65,12 @@ The eval build exists and is described in `AGENTS.md` (Build and verify) and `RE
 - One codebase: everything for evaluation sits behind `#if EVAL` on `main`, is never released (`scripts/release.sh` refuses an `-eval` version), and is described openly in the README. A separate private branch was tried and dropped as confusing (2026-12-16).
 - Recording is local only: the recorder has no network code, the eval build switches the update check off, and recordings are never committed or copied off the Mac.
 - Recording is on by default in the eval build (Adi, 2026-12-16).
-- No storage cap: the disk has 8 TB, and pruning is a later, separate decision (Adi, 2026-12-17). The recorder deletes only video that had no hand, fire, mark or cue in it or in the thirty seconds after, and stops filming under 10 GB free.
+- No storage cap: the disk has 8 TB, and pruning is a later, separate decision (Adi, 2026-12-17). The recorder stops filming under 10 GB free.
+- Collect everything, since storage is not the limit (Adi, 2026-12-17: "anything that you want to collect, you can collect"): all video is kept, hands or not. About 2 to 2.7 GB for each hour of watching; the 7.2 TiB free is more than a year at ten hours a day.
 
 ## Evidence and Progress
 
 - 2026-12-16: eval build on `main`, installed on the MacBook as 0.5.18-eval and signed with the Developer ID. The normal build was searched and holds none of the recorder's strings; `scripts/check-full.sh` passed; `scripts/eval.sh` ran over two recordings with no frames yet, as watching was paused on that Mac. Recording with a real hand is still unproven.
 - 2026-12-17: recorder rewritten for long-term storage. Driven with 150 s of made-up frames (a hand at 50 s, a mark at 100 s): the eight ten-second clips within thirty seconds before each were kept with their `clip` lines and the other seven deleted; 600 frame lines; clips play as 960×540 H.264. Installed on the MacBook, where watching is paused, so still no real frames.
-- 2026-12-17: on the Mac mini with real hands (Logitech StreamCam, 960×540): frame lines, fires and ten-second clips at 6 Mbit/s arrive on the 8 TB disk, and the replay over 1,485 frames gives the same eight fires as live. The replay had been skipping frame lines whose keys did not start with `k` (two in three); fixed, and the recorder now writes its keys sorted. Not yet seen live: a clip with no hand being deleted. Power still unmeasured.
+- 2026-12-17: on the Mac mini with real hands (Logitech StreamCam, 960×540): frame lines, fires and ten-second clips at 6 Mbit/s arrive on the 8 TB disk, and the replay over 1,485 frames gives the same eight fires as live. The replay had been skipping frame lines whose keys did not start with `k` (two in three); fixed, and the recorder now writes its keys sorted. Power still unmeasured.
+- 2026-12-17, later: three reviews (code audit for loss, what a model will want, the live recordings). Live: 145 finished clips matched their frame lines frame for frame and the keep rule behaved as written. Fixed from them: a write error would have crashed the app and never reopened the file; a restart by script cut the last clip short (now closed on SIGTERM: last clip 5.94 s for frames up to 5.81 s, no stray file); settings changed while recording was off never reached the file. Format 3 verified on the Mac mini: 151 video frames in a ten-second clip, every frame line in the video, replay still gives the live fires.

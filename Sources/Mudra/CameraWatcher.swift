@@ -283,14 +283,23 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 frameSize = size
                 Log.write("frames arrive at \(size.width)×\(size.height)")
                 #if EVAL
-                Recorder.shared.event("camera", ["name": device?.localizedName ?? "?", "w": size.width, "h": size.height])
+                let each = device?.activeVideoMinFrameDuration.seconds ?? 0
+                Recorder.shared.event("camera", [
+                    "name": device?.localizedName ?? "?", "w": size.width, "h": size.height, "fps": each > 0 ? (1 / each).rounded() : 0,
+                    "mirrored": connection.isVideoMirrored, "centerStage": AVCaptureDevice.isCenterStageEnabled,
+                ])
                 #endif
             }
         }
         let interval = now - lastHandSeen < 2 ? activeInterval : idleInterval
         guard now - lastProcessed >= interval,
               let pixels = CMSampleBufferGetImageBuffer(sampleBuffer)
-        else { return }
+        else {
+            #if EVAL
+            if let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) { Recorder.shared.between(at: now, pixels: pixels) }
+            #endif
+            return
+        }
         lastProcessed = now
 
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
@@ -299,9 +308,14 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         let aspect = CGFloat(CVPixelBufferGetWidth(pixels)) / CGFloat(CVPixelBufferGetHeight(pixels))
         let samples = hands.compactMap(HandSample.init)
         #if EVAL
-        Recorder.shared.frame(at: now, pixels: pixels, hands: samples, count: hands.count)
+        let vision = CACurrentMediaTime() - now
         #endif
         let seen = judge.frame(samples, count: hands.count, aspect: aspect, at: now)
+        #if EVAL
+        Recorder.shared.frame(at: now, pixels: pixels, hands: samples, count: hands.count,
+                              captured: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds, vision: vision,
+                              rule: seen.readings.map { "\($0.isLeft == true ? "L" : $0.isLeft == false ? "R" : "?"):\($0.pose?.rawValue ?? "-")[\($0.fingers)]" })
+        #endif
         let readings = seen.readings, posed = seen.posed
         if !hands.isEmpty {
             lastHandSeen = now
