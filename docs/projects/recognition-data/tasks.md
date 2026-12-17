@@ -1,0 +1,65 @@
+# Recognition data and tuning
+
+## Goal and Scope
+
+Make gestures fire reliably in everyday use, and prove it against recordings of real use rather than by feel. The known problems, as Adi reports them:
+
+- Thumbs up and thumbs down often do not fire, even when shown from scratch.
+- Showing a gesture again shortly after it fired does not fire.
+- Going straight from one sign to another (an open palm, then something else) does not fire the second.
+- Now and then something fires that should not have.
+
+Alongside, build up a long-lived, labelled store of what the camera saw, so recognition can later be learned instead of hand-tuned. Store raw data generously now, and decide later which gestures to keep and what to train.
+
+Out of scope for now: training or shipping any model (Adi, 2026-12-17: "we do not have to worry too much about the model"), and any release (0.5.18 stays the published version until Adi asks).
+
+## Done When
+
+- [ ] The eval build records on the Mac that is used all day, to its external disk, with nothing deleted and the frames before a missed gesture kept.
+- [ ] The recording format is written down and stable enough for a separate annotation and cleanup job to read without the app.
+- [ ] A baseline score exists from sample sessions and everyday marks, with each miss explained (no hand found, hand found but the rule said no, wrong hand, or the hold rule).
+- [ ] Changes to the rules raise that score on every kept recording, hold up with the real gesture in front of the camera, and are ready to ship when Adi asks for a release.
+
+## Where things stand
+
+The eval build exists and is described in `AGENTS.md` (Build and verify) and `README.md` (The eval build). In short: `scripts/install-app.sh --eval` builds Mudra with `EVAL`, which adds a recorder (`Sources/Mudra/Recorder.swift`), an Eval menu with guided sample sessions and should/should-not-have-fired marks, and an Eval section in Settings (recording on by default, clips on or off, a size cap, the folder). `scripts/eval.sh` replays recordings through the current rules (`Judge` in `Sources/Mudra/Gesture.swift`, shared with the live path) and scores them. The normal and released app contain none of it.
+
+## Current Work
+
+- [ ] Install the eval build on the everyday Mac (`git pull && scripts/install-app.sh --eval`), point its folder at the external disk (8 TB; an encrypted volume, since the clips show a face and a room), and record a first thumbs sample session.
+- [ ] Recorder changes for long-term storage (see below), then measure power before and after with `powermetrics`: it runs all day.
+
+## Remaining Work
+
+**Recorder, for long-term storage**
+- A "keep everything" setting: no size cap on the external disk. The current cap (20 GB by default) deletes the oldest clips.
+- A rolling buffer of the last ~30 s, saved when a hand appears, a gesture fires, or a mark is made. Today recording starts only once Vision finds a hand, so a gesture whose hand was never found leaves nothing behind, and those are among the misses that matter.
+- Better quality around fires, marks and sample cues (higher bitrate, or full-quality stills); the everyday clips are compressed for looking at, not for training.
+- Store raw metadata generously: every joint Vision gives with its confidence (low ones included), its left/right guess, frame size and camera, the settings in force, fires, marks and cues. Most of this is already in the `.jsonl`.
+- A format version on the `start` line, and the format described next to the code, so later tools can rely on it.
+
+**Annotation and cleanup, separate from the app**
+- Adi runs a scheduled cleanup job over the recordings, starting with the moments around fires and marks. A vision model (Gemini) can label clips: which gesture, which hand, or none. That job reads the store; it does not live in Mudra.
+- Labels in order of worth: marks and sample-session cues (ground truth), then model labels, then the rules' own fires (only the current rules' guess).
+
+**Tuning, once there is data**
+- Baseline with `scripts/eval.sh`, then explain each miss with `--frames` and the clip's stills.
+- Hypotheses to check first, in `Sources/Mudra/Gesture.swift`:
+  - The hold rule re-arms only after the hand leaves view for 0.6 s or shows no enabled pose for 1.5 s. That fits both the missed repeat and the missed sign after an open palm.
+  - Thumbs need all four fingers read as curled, the thumb nearer vertical than horizontal, longer than 0.35 palm lengths and 0.25 clear of every other joint: strict for a loose fist or a tilted thumb.
+  - A gesture set for one hand fails when Vision names the hand wrongly, which may happen more often with a fist than an open hand.
+
+**Later, not now**
+- A small classifier on Vision's hand points in place of the hand-written thresholds (Create ML's hand pose classification), trained on the labelled store.
+- Later still, a small model from the image straight to gesture and hand. It needs far more data; its gain is accuracy and fit, not speed, since Vision is most of today's cost.
+- Which gestures to keep, decided from the data.
+
+## Decisions and Context
+
+- One codebase: everything for evaluation sits behind `#if EVAL` on `main`, is never released (`scripts/release.sh` refuses an `-eval` version), and is described openly in the README. A separate private branch was tried and dropped as confusing (2026-12-16).
+- Recording is local only: the recorder has no network code, the eval build switches the update check off, and recordings are never committed or copied off the Mac.
+- Recording is on by default in the eval build (Adi, 2026-12-16).
+
+## Evidence and Progress
+
+- 2026-12-16: eval build on `main`, installed on the MacBook as 0.5.18-eval and signed with the Developer ID. The normal build was searched and holds none of the recorder's strings; `scripts/check-full.sh` passed; `scripts/eval.sh` ran over two recordings with no frames yet, as watching was paused on that Mac. Recording with a real hand is still unproven.
