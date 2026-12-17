@@ -65,6 +65,8 @@ enum PoseGlyph {
         }
         switch shape {
         case .hand(let up, let lean, let thumb):
+            // Centred in the box: the thumb reaches left, the fingers up.
+            context.translateBy(x: 3, y: -5)
             context.addPath(CGPath(roundedRect: CGRect(x: 29, y: 53, width: 46, height: 40), cornerWidth: 13, cornerHeight: 13, transform: nil))
             context.fillPath()
             let lengths: [CGFloat] = [35, 40, 36, 28]
@@ -78,9 +80,15 @@ enum PoseGlyph {
             case .out:
                 line(CGPoint(x: 35, y: 80), CGPoint(x: 14, y: 60), width: 10.5)
             case .tucked:
-                // Folded across the palm, with a gap cut round it so it reads at all in one colour.
-                line(CGPoint(x: 31, y: 80), CGPoint(x: 50, y: 74), width: 15, cut: true)
-                line(CGPoint(x: 31, y: 80), CGPoint(x: 50, y: 74), width: 9)
+                // Folded across the palm: its upper edge and tip, cut as a line so it reads at all in one colour.
+                context.setBlendMode(.destinationOut)
+                context.setLineWidth(3)
+                context.setLineJoin(.round)
+                context.move(to: CGPoint(x: 28, y: 72))
+                context.addLine(to: CGPoint(x: 47, y: 67.5))
+                context.addQuadCurve(to: CGPoint(x: 48, y: 80), control: CGPoint(x: 58, y: 72))
+                context.strokePath()
+                context.setBlendMode(.normal)
             }
         case .fist(let thumbUp):
             if !thumbUp {
@@ -89,7 +97,7 @@ enum PoseGlyph {
             }
             context.addPath(CGPath(roundedRect: CGRect(x: 24, y: 44, width: 54, height: 44), cornerWidth: 14, cornerHeight: 14, transform: nil))
             context.fillPath()
-            line(CGPoint(x: 38, y: 54), CGPoint(x: 43, y: 17), width: 13)
+            line(CGPoint(x: 39, y: 54), CGPoint(x: 42, y: 19), width: 15)
             // The four fingers, folded one above the other.
             for y in [55.0, 66.0, 77.0] { line(CGPoint(x: 54, y: y), CGPoint(x: 80, y: y), width: 2.6, cut: true) }
         }

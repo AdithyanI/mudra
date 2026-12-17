@@ -7,7 +7,7 @@ final class HUD {
     private let panel: NSPanel
     private let label = NSTextField(labelWithString: "")
     private let picture = NSImageView()
-    private static let pictureSize: CGFloat = 24
+    private static let pictureSize: CGFloat = 26
     private var showing = 0
 
     init() {
