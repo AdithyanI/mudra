@@ -39,7 +39,9 @@ struct FrameLine: Codable {
 /// - `config`: the poses switched on and for which hands, `hold`, `tour` (practice rules). `camera`: its `name`,
 ///   `w`, `h` of the frames, `fps`, `mirrored` and `centerStage`. The newest of each is repeated after a `start`
 ///   and when recording is switched back on.
-/// - `reset`: watching stopped, and the hold rule started afresh.
+/// - `reset`: watching stopped, and the hold rule started afresh. `state`: why, as `what`: "watching", "resting"
+///   (nobody there for the time set in Settings), "paused", "starting", "noCamera", "noGestures" or "denied".
+///   `screen`: the display went "asleep" or came "awake".
 /// - `f`: an analysed frame, with or without a hand: `w`, `h`, `n` (hands Vision found) and `hands`, each with
 ///   `c` ("l", "r", "?"), `p` (Vision's confidence in the hand) and `j`, every joint Vision gave as
 ///   [x, y, confidence], 0...1 from the bottom left. Also `c` (when the camera took it; `t` is when it reached

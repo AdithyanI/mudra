@@ -46,6 +46,8 @@ The eval build exists and is described in `AGENTS.md` (Build and verify) and `RE
   - `t` stops while the Mac sleeps (clip lines carry a true `wall`); the frames of a file changed mid-clip when the folder is changed are not followed.
 
 **Annotation and cleanup, separate from the app**
+- Claude is to be the annotator and cleaner (Adi, 2026-12-17); how and how often is decided later. What it will have beyond the pictures: `state` lines (watching, resting, paused), `screen` asleep and awake, and per frame the hands found and the seconds since keyboard or mouse. Whether a person is in an otherwise handless clip can be worked out later from the video itself, on the Mac mini, so nothing is stored for it.
+- The cleaner never edits a recording. Its labels and what it removed go in files of its own beside them; the one exception so far is a test mark renamed `test` in place.
 - Adi runs a scheduled cleanup job over the recordings, starting with the moments around fires and marks. A vision model (Gemini) can label clips: which gesture, which hand, or none. That job reads the store; it does not live in Mudra.
 - Labels in order of worth: marks and sample-session cues (ground truth), then model labels, then the rules' own fires (only the current rules' guess).
 

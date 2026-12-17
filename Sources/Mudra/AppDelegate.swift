@@ -68,6 +68,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         live.onPracticeChange = { [weak self] in self?.apply() }
         #if EVAL
         watchMarkKeys()
+        // The screen going dark is the surest sign that nobody is at the desk.
+        for (name, what) in [(NSWorkspace.screensDidSleepNotification, "asleep"), (NSWorkspace.screensDidWakeNotification, "awake")] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Recorder.shared.event("screen", ["what": what])
+            }
+        }
         session.onChange = { [weak self] in self?.apply() }
         #endif
         watcher.onTrigger = { [weak self] in self?.fire($0, hand: $1, test: false) }
@@ -376,7 +382,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .off: camera = settings.enabledPoses.isEmpty && !live.practice && settingsWindow?.isVisible != true ? .noGestures : .starting
             }
         }
-        if live.camera != camera { live.camera = camera }
+        if live.camera != camera {
+            live.camera = camera
+            #if EVAL
+            // Why there is or is not video from here on: what a later cleanup cannot see in the pictures.
+            Recorder.shared.event("state", ["what": String("\(camera)".prefix { $0 != "(" })])
+            #endif
+        }
         if case .watching = camera {} else if !live.seeing.isEmpty { live.seeing = "" }
 
         watchingItem.state = settings.watching ? .on : .off
