@@ -3,7 +3,7 @@ import Vision
 
 /// The hand shapes Mudra knows. The raw value is the key in the settings file.
 enum Pose: String, CaseIterable, Identifiable {
-    case openPalm, peace, thumbsUp, horns, thumbsDown, littleFinger
+    case openPalm, peace, thumbsUp, horns, thumbsDown, littleFinger, indexFinger
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum Pose: String, CaseIterable, Identifiable {
         case .horns: return "Horns"
         case .thumbsDown: return "Thumbs Down"
         case .littleFinger: return "Little Finger"
+        case .indexFinger: return "Index Finger"
         }
     }
 
@@ -26,6 +27,7 @@ enum Pose: String, CaseIterable, Identifiable {
         case .horns: return "Index and little finger up, the middle two folded, palm to the camera"
         case .thumbsDown: return "A fist with the thumb pointing straight down"
         case .littleFinger: return "Little finger straight up, the other three folded, palm to the camera"
+        case .indexFinger: return "Index finger straight up, the other three folded, palm to the camera"
         }
     }
 }
@@ -101,6 +103,11 @@ enum HandReader {
     private static let maxLean: CGFloat = 0.84
     /// Little finger: its shortest length. On purpose it measured 0.77 to 0.88 palms, at rest 0.43 to 0.65.
     private static let littleLength: CGFloat = 0.7
+    /// Index finger: a hand points with it all day, so it has to stand straighter and at full length. Over the
+    /// same day one finger was held out, palm side, 33 times unasked; leaning at most 25° (0.47) and at least
+    /// 0.75 palms long, twice. On purpose it leaned 8° to 10° and measured 0.85 to 0.93.
+    private static let indexLean: CGFloat = 0.47
+    private static let indexLength: CGFloat = 0.75
     /// Thumbs up and down: shortest thumb from its middle joint to its tip.
     private static let thumbLength: CGFloat = 0.35
 
@@ -161,12 +168,16 @@ enum HandReader {
                 return distance(index, middle) >= palm * minSpread && palmToCamera ? .peace : nil
             }
             // Straight up from its knuckle, not leaning: a finger left out of a resting hand points anywhere.
-            func upright(_ tip: CGPoint, _ knuckle: Joint) -> Bool {
+            func upright(_ tip: CGPoint, _ knuckle: Joint, lean: CGFloat = maxLean) -> Bool {
                 guard let base = point(knuckle) else { return false }
-                return abs(tip.x - base.x) <= (tip.y - base.y) * maxLean
+                return abs(tip.x - base.x) <= (tip.y - base.y) * lean
             }
             if let index = up(0), let little = up(3), curled(1), curled(2) {
                 return palmToCamera && upright(index, .indexMCP) && upright(little, .littleMCP) ? .horns : nil
+            }
+            if let index = up(0), curled(1), curled(2), curled(3) {
+                guard let base = point(.indexMCP) else { return nil }
+                return palmToCamera && upright(index, .indexMCP, lean: indexLean) && distance(base, index) >= palm * indexLength ? .indexFinger : nil
             }
             if let little = up(3), curled(0), curled(1), curled(2) {
                 guard let base = point(.littleMCP) else { return nil }

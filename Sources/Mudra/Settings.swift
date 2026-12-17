@@ -183,6 +183,7 @@ struct Settings: Codable, Equatable {
         Pose.horns.rawValue: GestureSetting(),
         Pose.thumbsDown.rawValue: GestureSetting(action: GestureAction(kind: .key, key: .escape)),
         Pose.littleFinger.rawValue: GestureSetting(),
+        Pose.indexFinger.rawValue: GestureSetting(),
     ]
 
     init() {}

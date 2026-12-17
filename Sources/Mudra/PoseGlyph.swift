@@ -18,6 +18,7 @@ enum PoseGlyph {
         case .peace: return .hand(up: [true, true, false, false], lean: [-13, 9, 0, 0], thumb: .tucked)
         case .horns: return .hand(up: [true, false, false, true], lean: [-7, 0, 0, 9], thumb: .tucked)
         case .littleFinger: return .hand(up: [false, false, false, true], lean: [0, 0, 0, 4], thumb: .tucked)
+        case .indexFinger: return .hand(up: [true, false, false, false], lean: [-3, 0, 0, 0], thumb: .tucked)
         case .thumbsUp: return .fist(thumbUp: true)
         case .thumbsDown: return .fist(thumbUp: false)
         }
