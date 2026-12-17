@@ -178,9 +178,9 @@ enum HandReader {
     }
 }
 
-/// Fires once when a pose has been held still, then waits for the hand to drop
-/// before anything can fire again, so lowering a palm through another shape
-/// does not set off a second action.
+/// Fires once when a pose has been held still. The same sign cannot fire again until the hand has dropped,
+/// so a raised palm fires once however long it is up. A different sign, held still in its turn, fires
+/// straight away: going from one sign to the next without lowering the hand is how they are used.
 struct HoldGesture {
     var holdTime = 0.5
     private let releaseTime = 0.6
@@ -200,17 +200,16 @@ struct HoldGesture {
     private var lastSeen = -Double.infinity
     private var lastHand = -Double.infinity
     private var lastWrist: CGPoint?
-    private var armed = true
-    /// Practice, the first run's "Try it" included: a different sign counts without the hand
-    /// dropping first, since nothing runs there and people go from one sign straight to the next.
-    var rearmOnChange = false
+    /// The sign that fired last, and when it was last seen: it stays spent until the hand has gone
+    /// or has shown something else for long enough.
+    private var spent: (pose: Pose, hand: Bool?, seen: Double)?
 
     mutating func reset() {
         held = nil
         lastSeen = -.infinity
         lastHand = -.infinity
         lastWrist = nil
-        armed = true
+        spent = nil
     }
 
     /// `reading` is a hand showing an enabled pose, if any; `handInView` says whether any hand was seen at all.
@@ -219,13 +218,8 @@ struct HoldGesture {
         if handInView { lastHand = time }
         guard let reading, let pose = reading.pose else {
             lastWrist = nil
-            let released = armed
-                ? time - lastSeen > gapTolerance
-                : time - lastHand > releaseTime || time - lastSeen > lingerTime
-            if released {
-                held = nil
-                armed = true
-            }
+            if let spent, time - lastHand > releaseTime || time - spent.seen > lingerTime { self.spent = nil }
+            if time - lastSeen > gapTolerance { held = nil }
             return nil
         }
         let lastSeenBefore = lastSeen
@@ -233,14 +227,20 @@ struct HoldGesture {
         let step = lastWrist.map { hypot(reading.wrist.x - $0.x, reading.wrist.y - $0.y) } ?? 0
         let elapsed = CGFloat(min(0.3, max(1.0 / 60, time - lastSeenBefore)))
         lastWrist = reading.wrist
-        if !armed, rearmOnChange, let held, held.pose != pose {
-            armed = true
+        if let spent {
+            if spent.pose == pose, spent.hand == hand {
+                self.spent?.seen = time
+                return nil
+            }
+            if time - spent.seen > lingerTime { self.spent = nil }
         }
-        guard armed else { return nil }
-        if let held, held.pose == pose, held.hand == hand, step <= reading.palm * maxSpeed * elapsed,
+        // A hold is frames of the pose one after another. Measured on 2026-12-17: two frames of a peace sign a
+        // third of a second apart, with four frames of something else between them, had passed as a hold.
+        let unbroken = time - lastSeenBefore <= gapTolerance
+        if let held, unbroken, held.pose == pose, held.hand == hand, step <= reading.palm * maxSpeed * elapsed,
            hypot(reading.wrist.x - held.wrist.x, reading.wrist.y - held.wrist.y) <= reading.palm * maxDrift {
             if time - held.since >= holdTime {
-                armed = false
+                spent = (pose, hand, time)
                 return pose
             }
         } else {

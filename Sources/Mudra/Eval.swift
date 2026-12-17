@@ -42,7 +42,9 @@ enum Eval {
         for path in paths.isEmpty ? [Recorder.folder.path] : paths {
             let url = URL(fileURLWithPath: path)
             if let inside = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) {
-                files += inside.filter { $0.pathExtension == "jsonl" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+                // The recorder keeps a folder for each day; recordings from before it did lie loose.
+                let days = inside.filter { $0.hasDirectoryPath }.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+                files += (inside + days).filter { $0.pathExtension == "jsonl" }.sorted { $0.path < $1.path }
             } else {
                 files.append(url)
             }
@@ -63,7 +65,9 @@ enum Eval {
     }
 
     private static func replay(_ file: URL, _ window: ClosedRange<Double>?, _ total: inout [String: Tally], _ quiet: inout (seconds: Double, fires: Int)) {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return print("cannot read \(file.path)") }
+        // A line torn by a disk that went away must not make the whole file unreadable.
+        guard let bytes = try? Data(contentsOf: file) else { return print("cannot read \(file.path)") }
+        let text = String(decoding: bytes, as: UTF8.self)
         var judge = Judge()
         var live: [Fire] = [], fires: [Fire] = [], cues: [Cue] = []
         var marks: [(t: Double, wall: Double, what: String)] = []
@@ -104,7 +108,6 @@ enum Eval {
                 }
                 judge.poses = poses
                 judge.gesture.holdTime = object["hold"] as? Double ?? 0.5
-                judge.gesture.rearmOnChange = object["tour"] as? Bool ?? false
             case "reset": judge.gesture.reset()
             case "fire": if let pose = pose(object["pose"]) { live.append(Fire(t: t, pose: pose, left: object["left"] as? Bool)) }
             case "cue":
@@ -120,6 +123,14 @@ enum Eval {
         print("  fired live \(live.count), fires now \(fires.count)\(same ? " (the same ones)" : " (different: the rules have changed since, or the replay is off)")")
 
         func name(_ fire: Fire) -> String { "\(fire.pose.rawValue) \(fire.left == true ? "left" : fire.left == false ? "right" : "?") at \(String(format: "%.2f", fire.t))" }
+        if !same {
+            func missing(_ fire: Fire, from others: [Fire]) -> Bool { !others.contains { $0.pose == fire.pose && abs($0.t - fire.t) < 0.5 } }
+            for fire in live where missing(fire, from: fires) { print("    no longer fires: \(name(fire))") }
+            for fire in fires where missing(fire, from: live) {
+                let before = live.last { $0.t < fire.t }
+                print("    fires now only: \(name(fire))\(before.map { ", \(String(format: "%.1f", fire.t - $0.t)) s after \($0.pose.rawValue)" } ?? "")")
+            }
+        }
         var here: [String: Tally] = [:]
         for cue in cues {
             let inside = fires.filter { $0.t >= cue.t && $0.t < cue.end }

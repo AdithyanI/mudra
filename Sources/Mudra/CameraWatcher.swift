@@ -116,7 +116,6 @@ final class CameraWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             self.cameraID = cameraID
             self.judge.poses = poses
             self.judge.gesture.holdTime = holdTime
-            self.judge.gesture.rearmOnChange = tour
             #if EVAL
             Recorder.shared.event("config", ["poses": Dictionary(uniqueKeysWithValues: poses.map { ($0.key.rawValue, "\($0.value)") }), "hold": holdTime, "tour": tour])
             #endif

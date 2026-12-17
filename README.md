@@ -92,12 +92,12 @@ Recognition is tuned against recordings of real hands, not by feel. `scripts/ins
 
 What the eval build saves, to a folder on the Mac and nowhere else:
 
-- For every frame it analyses, the hand points Vision found and what the rules made of them, every gesture that fired and whether it ran, in one `.jsonl` file per launch. Never what a gesture is set to do.
-- Video of everything the camera sees while Mudra is watching, in ten-second clips. Nothing is ever removed, so it wants a disk with room: about two gigabytes for each hour. A switch keeps only the video around a hand, a fire or a mark instead.
+- For every frame it analyses, the hand points Vision found and what the rules made of them, every gesture that fired and whether it ran, in one `.jsonl` file per launch. Beside those, what tells a later cleanup whether anyone was there: the seconds since the keyboard or mouse was last touched (never which key), and when the camera rested or the screen slept. Never what a gesture is set to do.
+- Video of everything the camera sees while Mudra is watching, in one-minute clips, a folder for each day. Nothing is ever removed, so it wants a disk with room: two to three gigabytes for each hour. A switch keeps only the video around a hand, a fire or a mark instead.
 
 Its section in Settings has the switches for recording and for what video to keep, and the folder (`~/Library/Application Support/Mudra/eval` unless changed). Recording is on by default in that build. It sends nothing anywhere, and it switches off the update check so that an update cannot replace it with the normal app.
 
-Its Eval menu runs guided sample sessions, which ask for each gesture in turn, and lets you mark a gesture that should have fired (F16, from any app) or should not have (F17). `scripts/eval.sh` replays the recordings through the rules as they are now and scores what fires against what was asked for and marked. The file format is described at the top of `Sources/Mudra/Recorder.swift`.
+Its Eval menu runs guided sample sessions, which ask for each gesture in turn, and lets you mark a gesture that should have fired (F16) or should not have (F17); the keys work from any app once Mudra has the Accessibility permission, and otherwise only from its menu. `scripts/eval.sh` replays the recordings through the rules as they are now and scores what fires against what was asked for and marked. The file format is described at the top of `Sources/Mudra/Recorder.swift`.
 
 [AGENTS.md](AGENTS.md) is the map for coding agents, and reads well for people too: which file owns what, how to build and check, how to look at the windows without a screen, and the rules the app keeps (Apple frameworks only, nothing leaves the Mac, every release must stay updatable).
 
