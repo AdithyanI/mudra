@@ -107,4 +107,4 @@ Its Eval menu runs guided sample sessions, which ask for each gesture in turn, a
 
 MIT. See [LICENSE](LICENSE).
 
-Made by [Adithyan](https://adithyan.io) in Berlin.
+Made by [Adithyan](https://adithyan.io) in Berlin. I build tools like this in the open: follow along on [X](https://x.com/adithyan_ai) or [LinkedIn](https://www.linkedin.com/in/adithyan-ai/). Next up is [Backspace](https://backspace.video), a Mac video editor you edit through the transcript; the beta waitlist is open.
